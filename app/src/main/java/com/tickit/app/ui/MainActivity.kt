@@ -17,6 +17,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,7 +40,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         openTaskId.value = intent?.getStringExtra(EXTRA_TASK_ID)
         setContent {
-            TickitTheme {
+            val theme by com.tickit.app.ui.theme.ThemeStore.theme.collectAsStateWithLifecycle()
+            TickitTheme(theme) {
                 val askNotifications = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestPermission()
                 ) { }
@@ -68,7 +73,17 @@ class MainActivity : ComponentActivity() {
                 AnimatedContent(
                     targetState = screen,
                     transitionSpec = {
-                        if (targetState == "home" || (targetState == "list" && initialState == "edit")) {
+                        val origin = vm.openOrigin.value
+                        if (initialState == "home" && targetState == "list") {
+                            // The list zooms out of the box you tapped.
+                            (scaleIn(tween(340, easing = FastOutSlowInEasing), initialScale = 0.55f, transformOrigin = origin) + fadeIn(tween(180))) togetherWith
+                                (fadeOut(tween(150)) + scaleOut(targetScale = 0.95f))
+                        } else if (initialState == "list" && targetState == "home") {
+                            // ...and shrinks back into it.
+                            ((fadeIn(tween(220)) + scaleIn(initialScale = 0.95f)) togetherWith
+                                (scaleOut(tween(280), targetScale = 0.55f, transformOrigin = origin) + fadeOut(tween(220))))
+                                .apply { targetContentZIndex = -1f }
+                        } else if (targetState == "home" || (targetState == "list" && initialState == "edit")) {
                             (slideInHorizontally { -it / 4 } + fadeIn()) togetherWith (slideOutHorizontally { it / 3 } + fadeOut())
                         } else {
                             (slideInHorizontally { it / 3 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 4 } + fadeOut())

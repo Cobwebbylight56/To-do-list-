@@ -35,6 +35,26 @@ object Attention {
         return null
     }
 
+    /** Midnight at the end of tomorrow. Anything due before then is "coming up". */
+    fun comingUpCutoff(now: Long): Long {
+        val zone = java.time.ZoneId.systemDefault()
+        return java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate().plusDays(2)
+            .atStartOfDay(zone).toInstant().toEpochMilli()
+    }
+
+    /** Overdue, due today or due tomorrow: these get pushed to the top. */
+    fun isComingUp(t: Task, now: Long): Boolean =
+        t.dueAt != null && t.dueAt < comingUpCutoff(now) && (t.snoozedUntil == null || t.snoozedUntil <= now)
+
+    /** Order for the Top 5: overdue, then coming up (soonest first), then by priority. */
+    fun topOrder(now: Long): Comparator<Task> = compareBy<Task>(
+        { when { it.done -> 3; it.dueAt != null && it.dueAt <= now -> 0; isComingUp(it, now) -> 1; else -> 2 } },
+        { if (isComingUp(it, now)) it.dueAt!! else 0L },
+        { it.priority.ordinal },
+        { it.dueAt ?: Long.MAX_VALUE },
+        { it.createdAt },
+    )
+
     fun items(tasks: List<Task>, now: Long = System.currentTimeMillis()): List<AttentionItem> =
         tasks.mapNotNull { t -> reasonFor(t, now)?.let { AttentionItem(t, it) } }
             .sortedWith(compareBy({ it.reason.ordinal }, { it.task.priority.ordinal }, { it.task.dueAt ?: Long.MAX_VALUE }))

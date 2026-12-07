@@ -8,8 +8,8 @@ import kotlinx.serialization.json.Json
 import java.io.File
 
 /** Stores everything as one small JSON file on the phone. Works fully offline. */
-class TodoRepository(context: Context) {
-    private val file = File(context.filesDir, "tickit.json")
+class TodoRepository(private val file: File) {
+    constructor(context: Context) : this(File(context.filesDir, "tickit.json"))
 
     private val _data = MutableStateFlow(load())
     val data: StateFlow<TodoData> = _data.asStateFlow()

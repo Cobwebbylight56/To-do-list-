@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.tickit.app.TodoApp
+import com.tickit.app.data.TodoRepository
 import com.tickit.app.sync.NearbySync
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -11,9 +12,17 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 
-class TodoViewModel(app: Application) : AndroidViewModel(app) {
-    val repo = (app as TodoApp).repo
-    val sync = NearbySync(app, repo)
+class TodoViewModel(app: Application, val repo: TodoRepository) : AndroidViewModel(app) {
+    constructor(app: Application) : this(app, (app as TodoApp).repo)
+
+    /** The home page entrance animation plays once per app launch. */
+    var homeIntroPlayed = false
+
+    /** Where on screen the tapped list box was, so the list page can zoom out of it. */
+    var openOrigin = androidx.compose.runtime.mutableStateOf(androidx.compose.ui.graphics.TransformOrigin.Center)
+
+    private var syncStarted = false
+    val sync by lazy { syncStarted = true; NearbySync(app, repo) }
 
     /** Which box was opened: [ALL], [WEEKLY], [MONTHLY] or a list id. */
     val selectedView = MutableStateFlow(ALL)
@@ -35,6 +44,6 @@ class TodoViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
-        sync.reset()
+        if (syncStarted) sync.reset()
     }
 }

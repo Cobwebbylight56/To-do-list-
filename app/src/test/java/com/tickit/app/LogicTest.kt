@@ -125,4 +125,16 @@ class LogicTest {
         val t = Task(listId = "main", title = "x", done = true, doneAt = at(2026, 1, 1))
         assertNull(Repeats.refresh(t, at(2026, 12, 7)))
     }
+
+    @Test fun dueSoonGoesToTheTop() {
+        val n = at(2026, 12, 7, 15)
+        val undatedUrgent = Task(id = "u", listId = "main", title = "u", priority = Priority.URGENT, createdAt = 0)
+        val tomorrowSomeday = Task(id = "t", listId = "main", title = "t", priority = Priority.SOMEDAY, dueAt = at(2026, 12, 8, 21), createdAt = 0)
+        val nextWeekUrgent = Task(id = "w", listId = "main", title = "w", priority = Priority.URGENT, dueAt = at(2026, 12, 14), createdAt = 0)
+        val overdue = Task(id = "o", listId = "main", title = "o", priority = Priority.CAN_WAIT, dueAt = at(2026, 12, 7, 9), createdAt = 0)
+        assertTrue(Attention.isComingUp(tomorrowSomeday, n))
+        assertFalse(Attention.isComingUp(nextWeekUrgent, n))
+        val order = listOf(undatedUrgent, nextWeekUrgent, tomorrowSomeday, overdue).sortedWith(Attention.topOrder(n)).map { it.id }
+        assertEquals(listOf("o", "t", "w", "u"), order) // same priority: a dated task comes before an undated one
+    }
 }

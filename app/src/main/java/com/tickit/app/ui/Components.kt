@@ -51,6 +51,17 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import com.tickit.app.logic.IconGuess
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.graphicsLayer
+import com.tickit.app.ui.theme.LocalHeroColors
+import com.tickit.app.ui.theme.LocalReduceMotion
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -116,8 +127,19 @@ fun DueChip(task: Task, now: Long) {
         soon -> "${Format.time(due)} · ${Format.relative(due, now)}"
         else -> Format.whenLabel(due, now)
     }
+    // Gentle pulse on overdue / due-soon chips (colour only, so nothing jiggles).
+    val pulse = if ((overdue || soon) && !LocalReduceMotion.current) {
+        rememberInfiniteTransition(label = "due").animateFloat(
+            0f, 1f, infiniteRepeatable(tween(if (overdue) 1100 else 1700, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "p",
+        )
+    } else null
     Row(
-        Modifier.clip(RoundedCornerShape(8.dp)).background(bg).padding(horizontal = 8.dp, vertical = 3.dp),
+        Modifier.clip(RoundedCornerShape(8.dp))
+            .drawBehind {
+                val p = pulse?.value ?: 0.5f
+                drawRect(bg.copy(alpha = (bg.alpha * (0.6f + 0.8f * p)).coerceAtMost(1f)))
+            }
+            .padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -271,7 +293,8 @@ fun SectionHeader(priority: Priority, done: Int, total: Int, modifier: Modifier 
             Text(priority.label.uppercase(), style = SectionLabel, color = c)
             Spacer(Modifier.width(8.dp))
             Text(priority.blurb, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-            Text("$done/$total", style = SectionLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            RollingNumber(done, SectionLabel, MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("/$total", style = SectionLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         LinearProgressIndicator(
             progress = { progress },
@@ -282,31 +305,48 @@ fun SectionHeader(priority: Priority, done: Int, total: Int, modifier: Modifier 
     }
 }
 
-/** The colourful card at the top: greeting and today's progress. */
+/** The colourful card at the top: greeting and progress. The gradient drifts very slowly. */
 @Composable
-fun HeroCard(title: String, left: Int, doneToday: Int, now: Long) {
+fun HeroCard(title: String, left: Int, doneToday: Int, now: Long, colors: List<Color>? = null) {
     val total = left + doneToday
-    val progress by animateFloatAsState(if (total == 0) 0f else doneToday.toFloat() / total, label = "progress")
+    val progress by animateFloatAsState(if (total == 0) 0f else doneToday.toFloat() / total, tween(700), label = "progress")
+    val gradient = colors ?: LocalHeroColors.current
+    val reduce = LocalReduceMotion.current
+    val drift = if (reduce) null else rememberInfiniteTransition(label = "hero").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(10_000, easing = LinearEasing), RepeatMode.Reverse), label = "drift",
+    )
     Box(
         Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.large)
-            .background(Brush.linearGradient(listOf(Color(0xFF4F46E5), Color(0xFF7C3AED), Color(0xFFDB2777))))
+            .drawBehind {
+                val s = drift?.value ?: 0f
+                val w = size.width
+                drawRect(
+                    Brush.linearGradient(
+                        gradient,
+                        start = Offset(-w * 0.6f + s * w * 0.6f, 0f),
+                        end = Offset(w * 0.9f + s * w * 0.6f, size.height),
+                        tileMode = TileMode.Mirror,
+                    )
+                )
+            }
             .padding(20.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("${Format.greeting(now)} 👋", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyMedium)
+                Text("${Format.greeting(now)} 👋", color = Color.White.copy(alpha = 0.92f), style = MaterialTheme.typography.bodyMedium)
                 Text(title, color = Color.White, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(4.dp))
-                Text(
-                    when {
-                        total == 0 -> "Nothing here yet - tap + to add something"
-                        left == 0 -> "All done. Nice work! 🎉"
-                        else -> "$left to do · $doneToday ticked off"
-                    },
-                    color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodyMedium,
-                )
+                val line = MaterialTheme.typography.bodyMedium
+                when {
+                    total == 0 -> Text("Nothing here yet - add something below", color = Color.White.copy(alpha = 0.92f), style = line)
+                    left == 0 -> Text("All done. Nice work! 🎉", color = Color.White.copy(alpha = 0.92f), style = line)
+                    else -> Row {
+                        CountingText(left, line, Color.White.copy(alpha = 0.92f), suffix = " to do · ")
+                        CountingText(doneToday, line, Color.White.copy(alpha = 0.92f), suffix = " ticked off")
+                    }
+                }
             }
             Box(contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(
@@ -317,7 +357,7 @@ fun HeroCard(title: String, left: Int, doneToday: Int, now: Long) {
                     strokeWidth = 6.dp,
                     strokeCap = StrokeCap.Round,
                 )
-                Text("${(progress * 100).toInt()}%", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                CountingText(if (total == 0) 0 else doneToday * 100 / total, MaterialTheme.typography.labelLarge, Color.White, suffix = "%")
             }
         }
     }
@@ -526,7 +566,7 @@ fun CelebrationCard(count: Int, repeat: com.tickit.app.data.Repeat = com.tickit.
 fun Confetti(modifier: Modifier = Modifier) {
     val pieces = remember {
         val r = java.util.Random()
-        val colors = listOf(0xFF4F46E5, 0xFFDB2777, 0xFFF59E0B, 0xFF16A34A, 0xFF0EA5A4, 0xFF7C3AED, 0xFFE5484D)
+        val colors = listOf(0xFFC2410C, 0xFFE11D48, 0xFFF59E0B, 0xFF16A34A, 0xFF0EA5A4, 0xFF0277BD, 0xFFFACC15, 0xFFBE185D)
         List(90) {
             ConfettiPiece(
                 x = r.nextFloat(), delay = r.nextFloat() * 0.35f, speed = 0.7f + r.nextFloat() * 0.6f,
@@ -557,13 +597,25 @@ private class ConfettiPiece(val x: Float, val delay: Float, val speed: Float, va
 fun QuickAddBar(onAdd: (String) -> Unit, onMore: (String) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     val focus = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
+    val spin = remember { Animatable(0f) }
+    val pop = remember { Animatable(1f) }
     fun add() {
-        if (text.isNotBlank()) { onAdd(text.trim()); text = "" }
+        if (text.isNotBlank()) {
+            onAdd(text.trim()); text = ""
+            // A little flourish so you know it landed, even if the new task is off-screen.
+            scope.launch { spin.snapTo(0f); spin.animateTo(360f, tween(450, easing = FastOutSlowInEasing)) }
+            scope.launch { pop.animateTo(1.25f, tween(120)); pop.animateTo(1f, spring(Spring.DampingRatioMediumBouncy)) }
+        }
     }
     Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface, shadowElevation = 1.dp) {
         Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (text.isBlank()) {
-                Box(Modifier.size(38.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.size(38.dp).graphicsLayer { rotationZ = spin.value; scaleX = pop.value; scaleY = pop.value }
+                        .clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Icon(Icons.Rounded.Add, null, tint = MaterialTheme.colorScheme.primary)
                 }
             } else {

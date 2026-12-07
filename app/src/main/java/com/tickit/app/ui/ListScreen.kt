@@ -25,6 +25,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -56,7 +58,7 @@ data class ViewInfo(val key: String, val name: String, val icon: androidx.compos
 @Composable
 fun viewInfo(key: String, data: TodoData): ViewInfo = when (key) {
     TodoViewModel.WEEKLY -> ViewInfo(key, "Weekly", Icons.Rounded.EventRepeat, Color(0xFF0EA5A4), null, Repeat.WEEKLY)
-    TodoViewModel.MONTHLY -> ViewInfo(key, "Monthly", Icons.Rounded.CalendarMonth, Color(0xFF7C3AED), null, Repeat.MONTHLY)
+    TodoViewModel.MONTHLY -> ViewInfo(key, "Monthly", Icons.Rounded.CalendarMonth, Color(0xFFBE185D), null, Repeat.MONTHLY)
     TodoViewModel.ALL -> ViewInfo(key, "All tasks", Icons.Rounded.Star, MaterialTheme.colorScheme.primary, null, Repeat.NONE)
     else -> {
         val l = data.visibleLists.firstOrNull { it.id == key }
@@ -101,6 +103,14 @@ fun ListScreen(
     }
 
     var showCleared by rememberSaveable { mutableStateOf(false) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val fabExpanded by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
+    // Overdue, due today or due tomorrow go to the top (UX Architect's rule).
+    val comingUp = remember(shown, now) {
+        shown.filter { com.tickit.app.logic.Attention.isComingUp(it, now) }
+            .sortedWith(compareBy<Task>({ it.done }, { it.dueAt }))
+    }
+    val comingUpIds = remember(comingUp) { comingUp.map { it.id }.toSet() }
     var editList by remember { mutableStateOf(false) }
     var celebrating by remember { mutableStateOf(false) }
 
@@ -169,18 +179,24 @@ fun ListScreen(
                     onClick = { onNew("", newListId, info.repeat) },
                     icon = { Icon(Icons.Rounded.Add, null) },
                     text = { Text("New task") },
+                    expanded = fabExpanded,
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                 )
             },
         ) { pad ->
             LazyColumn(
+                state = listState,
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding() + 4.dp, bottom = pad.calculateBottomPadding() + 96.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 item(key = "hero") {
-                    HeroCard(title = info.name, left = shown.count { !it.done }, doneToday = shown.count { it.done }, now = now)
+                    // A list's header takes the list's own colour, so it feels like the box opened up.
+                    val heroColors = if (info.key == TodoViewModel.ALL) null else listOf(
+                        info.color, info.color.copy(alpha = 0.82f).compositeOver(Color.Black),
+                    )
+                    HeroCard(title = info.name, left = shown.count { !it.done }, doneToday = shown.count { it.done }, now = now, colors = heroColors)
                 }
                 if (info.repeat != Repeat.NONE) {
                     item(key = "resets") {
@@ -224,8 +240,26 @@ fun ListScreen(
                     item(key = "empty") { EmptyState(cleared.isNotEmpty(), info.repeat) }
                 }
 
+                if (comingUp.isNotEmpty()) {
+                    item(key = "h-coming") {
+                        ComingUpHeader(comingUp.count { !it.done && (it.dueAt ?: Long.MAX_VALUE) <= now }, comingUp.count { !it.done }, Modifier.animateItem())
+                    }
+                    items(comingUp, key = { it.id }) { t ->
+                        SwipeableTask(
+                            task = t, now = now,
+                            listName = if (showingAll) listNames[t.listId] else null,
+                            clashes = t.id in clashingIds,
+                            onToggle = { toggle(t) },
+                            onDelete = { delete(t) },
+                            onClick = { vm.repo.markChecked(t.id); onEdit(t) },
+                            menu = menu,
+                            modifier = Modifier.animateItem(),
+                        )
+                    }
+                }
+
                 Priority.entries.forEach { p ->
-                    val group = shown.filter { it.priority == p }
+                    val group = shown.filter { it.priority == p && it.id !in comingUpIds }
                         .sortedWith(compareBy<Task>({ it.done }, { it.dueAt ?: Long.MAX_VALUE }, { it.createdAt }))
                     if (group.isNotEmpty()) {
                         item(key = "h-$p") { SectionHeader(p, group.count { it.done }, group.size, Modifier.animateItem()) }
@@ -279,6 +313,28 @@ fun ListScreen(
             onSave = { name, color, icon -> vm.repo.upsertList(l.copy(name = name, colorIndex = color, icon = icon)); editList = false },
             onDelete = { vm.repo.deleteList(l.id); editList = false; onBack() },
         )
+    }
+}
+
+@Composable
+private fun ComingUpHeader(overdue: Int, left: Int, modifier: Modifier = Modifier) {
+    val c = if (overdue > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary
+    // The clock gives one bouncy "boing" when the section appears.
+    val pop = remember { androidx.compose.animation.core.Animatable(1f) }
+    LaunchedEffect(Unit) {
+        pop.animateTo(1.35f, androidx.compose.animation.core.tween(140))
+        pop.animateTo(1f, androidx.compose.animation.core.spring(androidx.compose.animation.core.Spring.DampingRatioHighBouncy))
+    }
+    Row(modifier.padding(top = 14.dp, bottom = 6.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.Schedule, null, tint = c, modifier = Modifier.size(18.dp).scale(pop.value))
+        Spacer(Modifier.width(8.dp))
+        Text("COMING UP", style = SectionLabel, color = c)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            if (overdue > 0) "$overdue overdue · due today & tomorrow" else "Due today & tomorrow",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
+        )
+        RollingNumber(left, SectionLabel, c)
     }
 }
 

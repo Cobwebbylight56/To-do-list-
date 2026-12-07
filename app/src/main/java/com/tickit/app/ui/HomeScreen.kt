@@ -17,6 +17,11 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -76,17 +81,19 @@ fun HomeScreen(
     // Things ticked while on this page stay in the top 5 (with a tick) until you leave it.
     val justTicked = remember { mutableStateListOf<String>() }
     val top5 = remember(current, now, justTicked.toList()) {
+        // Overdue first, then anything due today or tomorrow (soonest first), then by priority.
         current.filter { !it.done || it.id in justTicked }
-            .sortedWith(compareBy<Task>(
-                { if (it.dueAt != null && it.dueAt <= now && !it.done) 0 else 1 }, // overdue first
-                { it.priority.ordinal },
-                { it.dueAt ?: Long.MAX_VALUE },
-                { it.createdAt },
-            ))
+            .sortedWith(Attention.topOrder(now))
             .take(5)
     }
 
     var newListDialog by remember { mutableStateOf(false) }
+    var themeDialog by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val primary = MaterialTheme.colorScheme.primary
+    val fabExpanded by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
+    val playIntro = remember { !vm.homeIntroPlayed }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(900); vm.homeIntroPlayed = true }
     var listDialog by remember { mutableStateOf<TaskList?>(null) }
 
     fun buzz() {
@@ -115,7 +122,7 @@ fun HomeScreen(
         val obs = LifecycleEventObserver { _, e ->
             if (e == Lifecycle.Event.ON_RESUME) {
                 exactAllowed = Build.VERSION.SDK_INT < 31 ||
-                    context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+                    (context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() ?: true)
             }
         }
         lifecycleOwner.lifecycle.addObserver(obs)
@@ -129,7 +136,10 @@ fun HomeScreen(
             TopAppBar(
                 title = { Text("Tickit", style = MaterialTheme.typography.titleLarge) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-                actions = { IconButton(onClick = onOpenSync) { Icon(Icons.Rounded.SwapHoriz, "Sync with another phone") } },
+                actions = {
+                    IconButton(onClick = { themeDialog = true }) { Icon(Icons.Rounded.Palette, "Colours") }
+                    IconButton(onClick = onOpenSync) { Icon(Icons.Rounded.SwapHoriz, "Sync with another phone") }
+                },
             )
         },
         floatingActionButton = {
@@ -137,18 +147,22 @@ fun HomeScreen(
                 onClick = { onNew("", TodoData.MAIN_LIST_ID, Repeat.NONE) },
                 icon = { Icon(Icons.Rounded.Add, null) },
                 text = { Text("New task") },
+                expanded = fabExpanded,
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
             )
         },
     ) { pad ->
         LazyColumn(
+            state = listState,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding() + 4.dp, bottom = pad.calculateBottomPadding() + 96.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
             item(key = "hero") {
-                HeroCard(title = "Your day", left = current.count { !it.done }, doneToday = current.count { it.done }, now = now)
+                Box(Modifier.staggerIn(0, playIntro)) {
+                    HeroCard(title = "Your day", left = current.count { !it.done }, doneToday = current.count { it.done }, now = now)
+                }
             }
             item(key = "quick") {
                 QuickAddBar(
@@ -191,7 +205,7 @@ fun HomeScreen(
             }
             top5.forEachIndexed { i, t ->
                 item(key = "top-" + t.id) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.animateItem()) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.animateItem().staggerIn(2 + i, playIntro)) {
                         Text("${i + 1}", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                             modifier = Modifier.width(22.dp))
                         SwipeableTask(
@@ -227,10 +241,10 @@ fun HomeScreen(
                     modifier = Modifier.padding(top = 18.dp, start = 4.dp, bottom = 2.dp))
             }
             val boxes = buildList {
-                add(BoxData(TodoViewModel.ALL, "All tasks", Icons.Rounded.Star, Color(0xFF4F46E5), current, null, null))
+                add(BoxData(TodoViewModel.ALL, "All tasks", Icons.Rounded.Star, primary, current, null, null))
                 add(BoxData(TodoViewModel.WEEKLY, "Weekly", Icons.Rounded.EventRepeat, Color(0xFF0EA5A4),
                     tasksFor(TodoViewModel.WEEKLY, current), "Resets Monday", null))
-                add(BoxData(TodoViewModel.MONTHLY, "Monthly", Icons.Rounded.CalendarMonth, Color(0xFF7C3AED),
+                add(BoxData(TodoViewModel.MONTHLY, "Monthly", Icons.Rounded.CalendarMonth, Color(0xFFBE185D),
                     tasksFor(TodoViewModel.MONTHLY, current), "Resets on the 1st", null))
                 lists.forEach { l ->
                     add(BoxData(l.id, l.name, Symbols.of(l.icon).icon, ListColors[l.colorIndex % ListColors.size], tasksFor(l.id, current), null, l))
@@ -240,11 +254,13 @@ fun HomeScreen(
             boxes.chunked(2).forEachIndexed { row, pair ->
                 item(key = "boxes-$row") {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 2.dp)) {
-                        pair.forEach { b ->
+                        pair.forEachIndexed { col, b ->
+                            // Boxes ripple in diagonally on first view.
+                            val m = Modifier.weight(1f).staggerIn(7 + row * 2 + col, playIntro)
                             if (b == null) {
-                                NewListBox(Modifier.weight(1f)) { newListDialog = true }
+                                NewListBox(m) { newListDialog = true }
                             } else {
-                                ListBox(b, Modifier.weight(1f), onClick = { onOpenView(b.key) },
+                                ListBox(b, m, onClick = { origin -> vm.openOrigin.value = origin; onOpenView(b.key) },
                                     onLongClick = b.list?.let { l -> { listDialog = l } })
                             }
                         }
@@ -254,6 +270,8 @@ fun HomeScreen(
             }
         }
     }
+
+    if (themeDialog) ThemePicker(onDismiss = { themeDialog = false })
 
     if (newListDialog) {
         ListDialog(null, onDismiss = { newListDialog = false }, onSave = { name, color, icon ->
@@ -280,7 +298,8 @@ private class BoxData(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ListBox(b: BoxData, modifier: Modifier, onClick: () -> Unit, onLongClick: (() -> Unit)?) {
+private fun ListBox(b: BoxData, modifier: Modifier, onClick: (TransformOrigin) -> Unit, onLongClick: (() -> Unit)?) {
+    var origin by remember { mutableStateOf(TransformOrigin.Center) }
     val left = b.tasks.count { !it.done }
     val done = b.tasks.count { it.done }
     val total = b.tasks.size
@@ -293,14 +312,18 @@ private fun ListBox(b: BoxData, modifier: Modifier, onClick: () -> Unit, onLongC
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
         shadowElevation = 1.dp,
-        modifier = modifier.height(132.dp).scale(scale),
+        modifier = modifier.height(132.dp).scale(scale).onGloballyPositioned { c ->
+            val root = c.findRootCoordinates().size
+            val centre = c.boundsInRoot().center
+            if (root.width > 0 && root.height > 0) origin = TransformOrigin(centre.x / root.width, centre.y / root.height)
+        },
     ) {
         Column(
             Modifier
                 .fillMaxSize()
                 .combinedClickable(
                     interactionSource = interaction, indication = androidx.compose.foundation.LocalIndication.current,
-                    onClick = onClick,
+                    onClick = { onClick(origin) },
                     onLongClick = onLongClick?.let { lc -> { haptic.performHapticFeedback(HapticFeedbackType.LongPress); lc() } },
                 )
                 .padding(14.dp),
@@ -312,11 +335,15 @@ private fun ListBox(b: BoxData, modifier: Modifier, onClick: () -> Unit, onLongC
                 Spacer(Modifier.weight(1f))
                 if (left > 0) {
                     Box(Modifier.clip(CircleShape).background(b.color).padding(horizontal = 9.dp, vertical = 2.dp)) {
-                        Text("$left", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                        RollingNumber(left, MaterialTheme.typography.labelLarge, Color.White)
                     }
-                } else if (total > 0) {
-                    Icon(Icons.Rounded.CheckCircle, "All done", tint = b.color)
                 }
+                // A little reward when a list is cleared.
+                androidx.compose.animation.AnimatedVisibility(
+                    left == 0 && total > 0,
+                    enter = androidx.compose.animation.scaleIn(spring(Spring.DampingRatioMediumBouncy)) + androidx.compose.animation.fadeIn(),
+                    exit = androidx.compose.animation.fadeOut(),
+                ) { Icon(Icons.Rounded.CheckCircle, "All done", tint = b.color) }
             }
             Spacer(Modifier.weight(1f))
             Text(b.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -353,4 +380,47 @@ private fun NewListBox(modifier: Modifier, onClick: () -> Unit) {
             Text("e.g. House, Car, Shop", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+}
+
+/** Pick the app's colours. */
+@Composable
+private fun ThemePicker(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val current by com.tickit.app.ui.theme.ThemeStore.theme.collectAsStateWithLifecycle()
+    val dark = androidx.compose.foundation.isSystemInDarkTheme()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Colours") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                com.tickit.app.ui.theme.AppTheme.entries.forEach { t ->
+                    val sel = t == current
+                    val scale by animateFloatAsState(if (sel) 1.03f else 1f, spring(Spring.DampingRatioMediumBouncy), label = "theme")
+                    Surface(
+                        onClick = { com.tickit.app.ui.theme.ThemeStore.set(context, t) },
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.fillMaxWidth().scale(scale)
+                            .border(2.dp, if (sel) MaterialTheme.colorScheme.primary else Color.Transparent, MaterialTheme.shapes.medium),
+                    ) {
+                        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier.size(width = 64.dp, height = 40.dp).clip(MaterialTheme.shapes.small)
+                                    .background(androidx.compose.ui.graphics.Brush.linearGradient(if (dark) t.heroDark else t.heroLight)),
+                                contentAlignment = Alignment.Center,
+                            ) { Text(t.emoji) }
+                            Spacer(Modifier.width(12.dp))
+                            Text(t.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                            val scheme = if (dark) t.dark else t.light
+                            listOf(scheme.primary, scheme.secondary, scheme.tertiary).forEach { c ->
+                                Box(Modifier.padding(start = 4.dp).size(14.dp).clip(CircleShape).background(c))
+                            }
+                            if (sel) Icon(Icons.Rounded.Check, "Chosen", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 8.dp))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+    )
 }

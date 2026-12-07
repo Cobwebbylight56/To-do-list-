@@ -1,0 +1,126 @@
+package com.tickit.app
+
+import android.app.Application
+import androidx.compose.runtime.Composable
+import app.cash.paparazzi.DeviceConfig
+import app.cash.paparazzi.Paparazzi
+import com.android.resources.NightMode
+import com.tickit.app.data.Priority
+import com.tickit.app.data.Repeat
+import com.tickit.app.data.Task
+import com.tickit.app.data.TaskList
+import com.tickit.app.data.TodoData
+import com.tickit.app.data.TodoRepository
+import com.tickit.app.ui.HomeScreen
+import com.tickit.app.ui.ListScreen
+import com.tickit.app.ui.TaskEditorScreen
+import com.tickit.app.ui.TodoViewModel
+import com.tickit.app.ui.theme.TickitTheme
+import com.tickit.app.ui.theme.AppTheme
+import org.junit.Rule
+import org.junit.Test
+import java.io.File
+
+/**
+ * Renders the main screens with sample tasks, no phone needed.
+ * `./gradlew recordPaparazziDebug` saves PNGs to app/src/test/snapshots/images.
+ */
+class Screenshots {
+    @get:Rule
+    val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_6.copy(softButtons = false), maxPercentDifference = 0.1)
+
+    private fun sampleVm(): TodoViewModel {
+        val file = File.createTempFile("tickit", ".json").apply { delete() }
+        val repo = TodoRepository(file)
+        val now = System.currentTimeMillis()
+        val h = 3_600_000L
+        val house = TaskList(id = "house", name = "House", colorIndex = 2, icon = "house")
+        val car = TaskList(id = "car", name = "Car", colorIndex = 0, icon = "car")
+        val shop = TaskList(id = "shop", name = "Shopping", colorIndex = 4, icon = "shop")
+        fun t(title: String, p: Priority, due: Long?, list: String = TodoData.MAIN_LIST_ID, done: Boolean = false, repeat: Repeat = Repeat.NONE, checked: Long = now, notes: String = "") =
+            Task(listId = list, title = title, priority = p, dueAt = due, done = done, doneAt = if (done) now else null, repeat = repeat, lastCheckedAt = checked, notes = notes, createdAt = now)
+        repo.update {
+            TodoData(
+                lists = listOf(TaskList(id = TodoData.MAIN_LIST_ID, name = "My tasks", updatedAt = 0), house, car, shop),
+                tasks = listOf(
+                    t("Pay the electric bill", Priority.URGENT, now - 2 * h, notes = "Account number is on the fridge"),
+                    t("Pick up prescription", Priority.SOON, now + 3 * h),
+                    t("Book MOT for the car", Priority.CAN_WAIT, now + 30 * h, list = "car"),
+                    t("Call the dentist", Priority.URGENT, null),
+                    t("Paint the hallway", Priority.SOON, now + 6 * 24 * h, list = "house"),
+                    t("Clean the kitchen", Priority.SOON, null, list = "house", done = true),
+                    t("Fix the leaky tap", Priority.CAN_WAIT, null, list = "house"),
+                    t("Buy milk and bread", Priority.URGENT, null, list = "shop"),
+                    t("Birthday present for Sam", Priority.SOON, now + 9 * 24 * h, checked = now - 5 * 24 * h),
+                    t("Put the bins out", Priority.SOON, null, repeat = Repeat.WEEKLY, done = true),
+                    t("Water the plants", Priority.CAN_WAIT, null, repeat = Repeat.WEEKLY),
+                    t("Pay the rent", Priority.URGENT, null, repeat = Repeat.MONTHLY),
+                    t("Sort old photos", Priority.SOMEDAY, null),
+                ),
+            )
+        }
+        return TodoViewModel(Application(), repo).apply { homeIntroPlayed = true }
+    }
+
+    private fun shot(name: String, dark: Boolean = false, theme: AppTheme = AppTheme.TANGERINE, content: @Composable () -> Unit) {
+        if (dark) paparazzi.unsafeUpdateConfig(DeviceConfig.PIXEL_6.copy(softButtons = false, nightMode = NightMode.NIGHT))
+        paparazzi.snapshot(name) { TickitTheme(theme) { content() } }
+    }
+
+    @Test fun home() {
+        val vm = sampleVm()
+        shot("home") { HomeScreen(vm, {}, {}, { _, _, _ -> }, {}) }
+    }
+
+    @Test fun homeDark() {
+        val vm = sampleVm()
+        shot("home_dark", dark = true) { HomeScreen(vm, {}, {}, { _, _, _ -> }, {}) }
+    }
+
+    @Test fun houseList() {
+        val vm = sampleVm()
+        vm.selectedView.value = "house"
+        shot("list_house") { ListScreen(vm, {}, {}, { _, _, _ -> }) }
+    }
+
+    @Test fun allList() {
+        val vm = sampleVm()
+        vm.selectedView.value = TodoViewModel.ALL
+        shot("list_all") { ListScreen(vm, {}, {}, { _, _, _ -> }) }
+    }
+
+    @Test fun weekly() {
+        val vm = sampleVm()
+        vm.selectedView.value = TodoViewModel.WEEKLY
+        shot("list_weekly") { ListScreen(vm, {}, {}, { _, _, _ -> }) }
+    }
+
+    @Test fun editor() {
+        val vm = sampleVm()
+        val data = vm.repo.data.value
+        val task = data.tasks.first { it.title == "Book MOT for the car" }
+        shot("editor") {
+            TaskEditorScreen(task, "", Repeat.NONE, data.visibleLists.filter { it.id != TodoData.MAIN_LIST_ID }, TodoData.MAIN_LIST_ID, data.currentTasks, {}, {}, {})
+        }
+    }
+
+    @Test fun themeLagoon() {
+        val vm = sampleVm()
+        shot("theme_lagoon", theme = AppTheme.LAGOON) { HomeScreen(vm, {}, {}, { _, _, _ -> }, {}) }
+    }
+
+    @Test fun themeBerry() {
+        val vm = sampleVm()
+        shot("theme_berry", theme = AppTheme.BERRY) { HomeScreen(vm, {}, {}, { _, _, _ -> }, {}) }
+    }
+
+    @Test fun themeMeadow() {
+        val vm = sampleVm()
+        shot("theme_meadow", theme = AppTheme.MEADOW) { HomeScreen(vm, {}, {}, { _, _, _ -> }, {}) }
+    }
+
+    @Test fun themeSky() {
+        val vm = sampleVm()
+        shot("theme_sky", theme = AppTheme.SKY) { HomeScreen(vm, {}, {}, { _, _, _ -> }, {}) }
+    }
+}

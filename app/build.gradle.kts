@@ -3,6 +3,7 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
+    id("app.cash.paparazzi")
 }
 
 android {
@@ -13,8 +14,8 @@ android {
         applicationId = "com.tickit.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
     }
 
     buildTypes {
@@ -33,15 +34,6 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
-    }
-    testOptions {
-        unitTests {
-            isIncludeAndroidResources = true
-            all {
-                it.systemProperty("robolectric.graphicsMode", "NATIVE")
-                it.systemProperty("roborazzi.test.record", "true")
-            }
-        }
     }
 }
 
@@ -66,16 +58,5 @@ dependencies {
     implementation("com.google.android.gms:play-services-nearby:19.3.0")
 
     testImplementation("junit:junit:4.13.2")
-    // Screenshot tests: render screens on the computer, no phone needed
-    testImplementation("org.robolectric:robolectric:4.14.1")
-    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.39.0")
-    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.39.0")
-    testImplementation("androidx.compose.ui:ui-test-junit4")
-    testImplementation("androidx.test:core:1.6.1")
-    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
 
-// Maven Central sometimes rate-limits 1.0.16 of this large file; 1.0.17 works the same.
-configurations.all {
-    resolutionStrategy.force("org.robolectric:nativeruntime-dist-compat:1.0.17")
-}

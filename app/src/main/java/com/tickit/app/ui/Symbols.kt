@@ -33,7 +33,7 @@ object Symbols {
         Symbol("decorate", "Decorating", Icons.Rounded.FormatPaint, Color(0xFFDB2777)),
         Symbol("repair", "Repairs", Icons.Rounded.Build, Color(0xFF64748B)),
         Symbol("garden", "Garden", Icons.Rounded.LocalFlorist, Color(0xFF65A30D)),
-        Symbol("reminder", "Reminder", Icons.Rounded.NotificationsActive, Color(0xFF7C3AED)),
+        Symbol("reminder", "Reminder", Icons.Rounded.NotificationsActive, Color(0xFFC2410C)),
         Symbol("money", "Bills & money", Icons.Rounded.Payments, Color(0xFF059669)),
         Symbol("health", "Health", Icons.Rounded.LocalHospital, Color(0xFFDC2626)),
         Symbol("gift", "Gifts & birthdays", Icons.Rounded.CardGiftcard, Color(0xFFC026D3)),
@@ -41,13 +41,13 @@ object Symbols {
         Symbol("laundry", "Laundry", Icons.Rounded.LocalLaundryService, Color(0xFF0891B2)),
         Symbol("pets", "Pets", Icons.Rounded.Pets, Color(0xFFA16207)),
         Symbol("call", "Call", Icons.Rounded.Call, Color(0xFF0D9488)),
-        Symbol("email", "Email & post", Icons.Rounded.Email, Color(0xFF4F46E5)),
+        Symbol("email", "Email & post", Icons.Rounded.Email, Color(0xFF1D4ED8)),
         Symbol("event", "Appointment", Icons.Rounded.Event, Color(0xFF9333EA)),
         Symbol("travel", "Travel", Icons.Rounded.Flight, Color(0xFF0284C7)),
         Symbol("work", "Work", Icons.Rounded.Work, Color(0xFF475569)),
         Symbol("school", "School", Icons.Rounded.School, Color(0xFFCA8A04)),
         Symbol("fitness", "Fitness", Icons.Rounded.FitnessCenter, Color(0xFFE11D48)),
-        Symbol("task", "General", Icons.Rounded.TaskAlt, Color(0xFF6366F1)),
+        Symbol("task", "General", Icons.Rounded.TaskAlt, Color(0xFF0F766E)),
     )
 
     private val byKey = all.associateBy { it.key }
