@@ -1,0 +1,387 @@
+package com.tickit.app.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.tickit.app.data.Priority
+import com.tickit.app.data.Task
+import com.tickit.app.logic.AttentionItem
+import com.tickit.app.logic.AttentionReason
+import com.tickit.app.logic.Clash
+import com.tickit.app.logic.Format
+import com.tickit.app.ui.theme.SectionLabel
+import com.tickit.app.ui.theme.color
+
+@Composable
+fun CheckCircle(checked: Boolean, color: Color, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+    val fill by animateColorAsState(if (checked) color else Color.Transparent, label = "fill")
+    val scale by animateFloatAsState(if (checked) 1f else 0.4f, label = "tick")
+    Box(
+        modifier
+            .size(44.dp) // big touch target
+            .clip(CircleShape)
+            .clickable(role = Role.Checkbox, onClick = onToggle)
+            .semantics { contentDescription = if (checked) "Done, tap to undo" else "Mark as done" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(26.dp)
+                .clip(CircleShape)
+                .background(fill)
+                .border(2.dp, color, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (checked) {
+                Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(18.dp).scale(scale))
+            }
+        }
+    }
+}
+
+/** A coloured chip showing when something is due and whether it's late. */
+@Composable
+fun DueChip(task: Task, now: Long) {
+    val due = task.dueAt ?: return
+    val overdue = !task.done && due <= now
+    val soon = !task.done && !overdue && due - now < 2 * 3_600_000L
+    val (bg, fg) = when {
+        overdue -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.error
+        soon -> Priority.SOON.color(isSystemInDarkTheme()).copy(alpha = 0.16f) to Priority.SOON.color(isSystemInDarkTheme())
+        else -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val text = when {
+        overdue -> "Overdue · ${Format.relative(due, now)}"
+        soon -> "${Format.time(due)} · ${Format.relative(due, now)}"
+        else -> Format.whenLabel(due, now)
+    }
+    Row(
+        Modifier.clip(RoundedCornerShape(8.dp)).background(bg).padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            if (task.remindBeforeMinutes != null) Icons.Rounded.NotificationsActive else Icons.Rounded.Schedule,
+            null, tint = fg, modifier = Modifier.size(13.dp),
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(text, style = MaterialTheme.typography.labelMedium, color = fg, maxLines = 1)
+    }
+}
+
+@Composable
+fun TaskCard(
+    task: Task,
+    now: Long,
+    listName: String?,
+    clashes: Boolean,
+    onToggle: () -> Unit,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val pColor = task.priority.color(isSystemInDarkTheme())
+    val alpha = if (task.done) 0.55f else 1f
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
+        shadowElevation = if (task.done) 0.dp else 1.dp,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(5.dp).fillMaxHeight().background(pColor.copy(alpha = alpha)))
+            CheckCircle(task.done, pColor, onToggle, Modifier.padding(start = 4.dp))
+            Column(Modifier.weight(1f).padding(vertical = 12.dp).padding(end = 14.dp)) {
+                Text(
+                    task.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    textDecoration = if (task.done) TextDecoration.LineThrough else null,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                if (task.notes.isNotBlank()) {
+                    Text(
+                        task.notes, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (task.dueAt != null || listName != null || clashes) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (!task.done) DueChip(task, now)
+                        if (clashes && !task.done) {
+                            Icon(Icons.Rounded.Warning, "Clashes with another task", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                        }
+                        if (listName != null) {
+                            Text(listName, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SectionHeader(priority: Priority, count: Int, modifier: Modifier = Modifier) {
+    val c = priority.color(isSystemInDarkTheme())
+    Row(modifier.padding(top = 18.dp, bottom = 8.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(10.dp).clip(CircleShape).background(c))
+        Spacer(Modifier.width(8.dp))
+        Text(priority.label.uppercase(), style = SectionLabel, color = c)
+        Spacer(Modifier.width(8.dp))
+        Text("$count", style = SectionLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(8.dp))
+        Text(priority.blurb, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** The colourful card at the top: greeting and today's progress. */
+@Composable
+fun HeroCard(title: String, left: Int, doneToday: Int, now: Long) {
+    val total = left + doneToday
+    val progress by animateFloatAsState(if (total == 0) 0f else doneToday.toFloat() / total, label = "progress")
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
+            .background(Brush.linearGradient(listOf(Color(0xFF4F46E5), Color(0xFF7C3AED), Color(0xFFDB2777))))
+            .padding(20.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("${Format.greeting(now)} 👋", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyMedium)
+                Text(title, color = Color.White, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    when {
+                        total == 0 -> "Nothing here yet - tap + to add something"
+                        left == 0 -> "All done. Nice work! 🎉"
+                        else -> "$left to do · $doneToday done today"
+                    },
+                    color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            Box(contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.size(64.dp),
+                    color = Color.White,
+                    trackColor = Color.White.copy(alpha = 0.25f),
+                    strokeWidth = 6.dp,
+                    strokeCap = StrokeCap.Round,
+                )
+                Text("${(progress * 100).toInt()}%", color = Color.White, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlertCardFrame(
+    icon: ImageVector,
+    tint: Color,
+    container: Color,
+    title: String,
+    subtitle: String,
+    initiallyOpen: Boolean,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    var open by rememberSaveable(title) { mutableStateOf(initiallyOpen) }
+    Surface(shape = MaterialTheme.shapes.medium, color = container, modifier = Modifier.fillMaxWidth()) {
+        Column {
+            Row(
+                Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(36.dp).clip(CircleShape).background(tint.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
+                    Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (open) "Hide" else "Show")
+            }
+            AnimatedVisibility(open, enter = expandVertically(), exit = shrinkVertically()) {
+                Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    content()
+                }
+            }
+        }
+    }
+}
+
+/** "Needs attention": overdue, due soon, and things not checked on in a while. */
+@Composable
+fun AttentionCard(
+    items: List<AttentionItem>,
+    now: Long,
+    onOpen: (Task) -> Unit,
+    onDone: (Task) -> Unit,
+    onStillOnIt: (Task) -> Unit,
+    onSnooze: (Task) -> Unit,
+) {
+    val overdue = items.count { it.reason == AttentionReason.OVERDUE }
+    val subtitle = buildList {
+        if (overdue > 0) add("$overdue overdue")
+        val soon = items.count { it.reason == AttentionReason.DUE_SOON }
+        if (soon > 0) add("$soon due soon")
+        val stale = items.count { it.reason == AttentionReason.NOT_CHECKED }
+        if (stale > 0) add("$stale not checked on")
+    }.joinToString(" · ")
+    AlertCardFrame(
+        icon = Icons.Rounded.NotificationsActive,
+        tint = if (overdue > 0) MaterialTheme.colorScheme.error else Priority.SOON.color(isSystemInDarkTheme()),
+        container = MaterialTheme.colorScheme.surface,
+        title = "Needs your attention",
+        subtitle = subtitle,
+        initiallyOpen = true,
+    ) {
+        items.take(5).forEach { item ->
+            Surface(
+                onClick = { onOpen(item.task) },
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+            ) {
+                Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(item.task.priority.color(isSystemInDarkTheme())))
+                        Spacer(Modifier.width(8.dp))
+                        Text(item.task.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text(
+                        when (item.reason) {
+                            AttentionReason.NOT_CHECKED -> "Not checked on since ${Format.relative(item.task.lastCheckedAt, now).removeSuffix(" ago")} ago"
+                            else -> item.reason.label + (item.task.dueAt?.let { " · ${Format.whenLabel(it, now)}" } ?: "")
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (item.reason == AttentionReason.OVERDUE) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 16.dp, top = 2.dp),
+                    )
+                    Row(Modifier.padding(start = 8.dp, top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = { onDone(item.task) }) {
+                            Icon(Icons.Rounded.Check, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Done")
+                        }
+                        if (item.reason == AttentionReason.NOT_CHECKED) {
+                            TextButton(onClick = { onStillOnIt(item.task) }) { Text("Still on it") }
+                        }
+                        TextButton(onClick = { onSnooze(item.task) }) {
+                            Icon(Icons.Rounded.Snooze, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Later")
+                        }
+                    }
+                }
+            }
+        }
+        if (items.size > 5) {
+            Text("+${items.size - 5} more", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 8.dp))
+        }
+    }
+}
+
+@Composable
+fun ClashCard(clashes: List<Clash>, onOpen: (Task) -> Unit) {
+    AlertCardFrame(
+        icon = Icons.Rounded.Warning,
+        tint = MaterialTheme.colorScheme.error,
+        container = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f),
+        title = "${clashes.size} clashing reminder${if (clashes.size == 1) "" else "s"}",
+        subtitle = "These overlap - move one so you're not in two places",
+        initiallyOpen = false,
+    ) {
+        clashes.take(6).forEach { c ->
+            Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surface) {
+                Column(Modifier.fillMaxWidth().padding(10.dp)) {
+                    ClashLine(c.first, onOpen)
+                    Text("clashes with", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(start = 12.dp, top = 2.dp, bottom = 2.dp))
+                    ClashLine(c.second, onOpen)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClashLine(t: Task, onOpen: (Task) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { onOpen(t) }.padding(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(t.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            "${Format.whenLabel(t.dueAt!!)} – ${Format.time(t.endAt!!)}",
+            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** A pill for a list. Long-press for options. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ListPill(
+    name: String,
+    color: Color,
+    selected: Boolean,
+    isMain: Boolean,
+    count: Int,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
+) {
+    val bg by animateColorAsState(if (selected) color else MaterialTheme.colorScheme.surface, label = "pill")
+    val fg = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
+    Row(
+        Modifier
+            .clip(CircleShape)
+            .background(bg)
+            .border(1.dp, if (selected) Color.Transparent else MaterialTheme.colorScheme.outlineVariant, CircleShape)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (isMain) {
+            Icon(Icons.Rounded.Star, "Main list", tint = if (selected) Color.White else color, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+        } else {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(if (selected) Color.White else color))
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(name, color = fg, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        if (count > 0) {
+            Spacer(Modifier.width(6.dp))
+            Text("$count", color = fg.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}

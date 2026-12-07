@@ -1,0 +1,78 @@
+package com.tickit.app
+
+import com.tickit.app.data.Merge
+import com.tickit.app.data.Priority
+import com.tickit.app.data.Task
+import com.tickit.app.data.TodoData
+import com.tickit.app.logic.Attention
+import com.tickit.app.logic.AttentionReason
+import com.tickit.app.logic.Clashes
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LogicTest {
+    private val min = 60_000L
+    private val hour = 60 * min
+    private val day = 24 * hour
+    private val now = 1_800_000_000_000L
+
+    private fun task(id: String, dueIn: Long?, dur: Int = 30, p: Priority = Priority.SOON, remind: Int? = 0, checkedAgo: Long = 0, updated: Long = now) =
+        Task(id = id, listId = "main", title = id, priority = p, dueAt = dueIn?.let { now + it }, durationMinutes = dur,
+            remindBeforeMinutes = remind, lastCheckedAt = now - checkedAgo, updatedAt = updated, createdAt = now)
+
+    @Test fun overlappingSlotsClash() {
+        val a = task("a", hour, dur = 60)
+        val b = task("b", hour + 30 * min, dur = 30)
+        assertTrue(Clashes.overlaps(a, b))
+        assertEquals(1, Clashes.findAll(listOf(a, b), now).size)
+    }
+
+    @Test fun backToBackDoesNotClash() {
+        val a = task("a", hour, dur = 30, remind = 30)
+        val b = task("b", hour + 30 * min, dur = 30, remind = 0)
+        // b's reminder is at a's start... a's reminder fires 30 min earlier, so 30 min apart: no clash
+        assertFalse(Clashes.overlaps(a, b))
+    }
+
+    @Test fun remindersAtSameTimeClash() {
+        val a = task("a", 2 * hour, dur = 15, remind = 60) // reminder at +1h
+        val b = task("b", hour + 5 * min, dur = 15, remind = 0) // reminder at +1h05
+        assertTrue(Clashes.overlaps(a, b))
+    }
+
+    @Test fun doneTasksNeverClash() {
+        val a = task("a", hour).copy(done = true)
+        val b = task("b", hour)
+        assertTrue(Clashes.findAll(listOf(a, b), now).isEmpty())
+    }
+
+    @Test fun attentionReasons() {
+        assertEquals(AttentionReason.OVERDUE, Attention.reasonFor(task("o", -hour), now))
+        assertEquals(AttentionReason.DUE_SOON, Attention.reasonFor(task("s", hour), now))
+        assertEquals(AttentionReason.NOT_CHECKED, Attention.reasonFor(task("u", null, p = Priority.URGENT, checkedAgo = 2 * day), now))
+        assertNull(Attention.reasonFor(task("w", null, p = Priority.CAN_WAIT, checkedAgo = 2 * day), now))
+        assertNull(Attention.reasonFor(task("snoozed", -hour).copy(snoozedUntil = now + hour), now))
+    }
+
+    @Test fun mergeKeepsNewestAndAddsMissing() {
+        val shared = task("x", null, updated = now)
+        val phoneA = TodoData(tasks = listOf(shared.copy(title = "old"), task("onlyA", null)))
+        val phoneB = TodoData(tasks = listOf(shared.copy(title = "new", updatedAt = now + 1), task("onlyB", null)))
+        val merged = Merge.merge(phoneA, phoneB)
+        assertEquals(setOf("x", "onlyA", "onlyB"), merged.tasks.map { it.id }.toSet())
+        assertEquals("new", merged.tasks.first { it.id == "x" }.title)
+        // Same result whichever phone merges, and merging again changes nothing.
+        assertEquals(merged.tasks.toSet(), Merge.merge(phoneB, phoneA).tasks.toSet())
+        assertEquals(merged.tasks.toSet(), Merge.merge(merged, phoneB).tasks.toSet())
+    }
+
+    @Test fun deletionsTravel() {
+        val t = task("x", null, updated = now)
+        val a = TodoData(tasks = listOf(t))
+        val b = TodoData(tasks = listOf(t.copy(deleted = true, updatedAt = now + 5)))
+        assertTrue(Merge.merge(a, b).tasks.single().deleted)
+    }
+}
