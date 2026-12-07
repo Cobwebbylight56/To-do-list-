@@ -16,6 +16,7 @@ import java.util.concurrent.TimeUnit
 class NudgeWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val repo = (applicationContext as TodoApp).repo
+        repo.refreshRepeating()
         val items = Attention.items(repo.data.value.tasks)
             .filter { it.reason != AttentionReason.DUE_SOON }
         Notifications.showNudge(applicationContext, items.map { "${it.task.title} - ${it.reason.label}" })

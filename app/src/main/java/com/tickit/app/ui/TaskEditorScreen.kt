@@ -34,6 +34,7 @@ import androidx.compose.ui.draw.scale
 import com.tickit.app.data.TodoData
 import com.tickit.app.logic.IconGuess
 import com.tickit.app.data.Priority
+import com.tickit.app.data.Repeat
 import com.tickit.app.data.Task
 import com.tickit.app.data.TaskList
 import com.tickit.app.logic.CalendarHelper
@@ -53,6 +54,7 @@ private val durationOptions = listOf(15, 30, 60, 120, 240)
 fun TaskEditorScreen(
     existing: Task?,
     initialTitle: String,
+    initialRepeat: Repeat,
     lists: List<TaskList>,
     defaultListId: String,
     allTasks: List<Task>,
@@ -70,6 +72,7 @@ fun TaskEditorScreen(
     var remindBefore by remember { mutableStateOf<Int?>(if (existing != null) existing.remindBeforeMinutes else 0) }
     var duration by remember { mutableIntStateOf(existing?.durationMinutes ?: 30) }
     var listId by remember { mutableStateOf(existing?.listId ?: defaultListId) }
+    var repeat by remember { mutableStateOf(existing?.repeat ?: initialRepeat) }
     var icon by remember { mutableStateOf(existing?.icon) } // null = pick from the title
     var addToCalendar by remember { mutableStateOf(false) }
     var pickDate by remember { mutableStateOf(false) }
@@ -80,13 +83,13 @@ fun TaskEditorScreen(
     val base = remember { existing ?: Task(listId = defaultListId, title = "") }
     val draft = base.copy(
         title = title.trim(), notes = notes.trim(), priority = priority, dueAt = dueAt,
-        remindBeforeMinutes = remindBefore, durationMinutes = duration, listId = listId, icon = icon,
+        remindBeforeMinutes = remindBefore, durationMinutes = duration, listId = listId, icon = icon, repeat = repeat,
     )
     val clashes = remember(dueAt, duration, remindBefore, allTasks) { Clashes.clashesWith(draft, allTasks) }
     val changed = if (existing == null) title.isNotBlank() else
         title.trim() != existing.title.trim() || notes.trim() != existing.notes.trim() || priority != existing.priority ||
             dueAt != existing.dueAt || remindBefore != existing.remindBeforeMinutes || duration != existing.durationMinutes ||
-            listId != existing.listId || icon != existing.icon
+            listId != existing.listId || icon != existing.icon || repeat != existing.repeat
 
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (existing == null && initialTitle.isBlank()) runCatching { focus.requestFocus() } }
@@ -188,6 +191,22 @@ fun TaskEditorScreen(
                             }
                         }
                     }
+                }
+            }
+
+            // Repeat
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Label("REPEAT")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Repeat.entries.forEach { r ->
+                        FilterChip(
+                            selected = repeat == r, onClick = { repeat = r }, label = { Text(r.label) },
+                            leadingIcon = if (repeat == r && r != Repeat.NONE) { { Icon(Icons.Rounded.Autorenew, null, Modifier.size(16.dp)) } } else null,
+                        )
+                    }
+                }
+                if (repeat != Repeat.NONE) {
+                    Text("${repeat.resetsText}, so you can tick it again.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 

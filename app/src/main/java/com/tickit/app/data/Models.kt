@@ -12,6 +12,14 @@ enum class Priority(val label: String, val blurb: String) {
     SOMEDAY("Someday", "When there's time"),
 }
 
+/** Repeating tasks: their tick clears by itself at the start of each week / month. */
+@Serializable
+enum class Repeat(val label: String, val resetsText: String) {
+    NONE("Never", ""),
+    WEEKLY("Every week", "Ticks reset every Monday"),
+    MONTHLY("Every month", "Ticks reset on the 1st of each month"),
+}
+
 @Serializable
 data class TaskList(
     val id: String = UUID.randomUUID().toString(),
@@ -47,6 +55,7 @@ data class Task(
     val icon: String? = null,
     /** Ticked tasks are cleared away (archived) once everything in the list is ticked. */
     val archived: Boolean = false,
+    val repeat: Repeat = Repeat.NONE,
     /** Tombstone, kept so deletions sync to the other phone. */
     val deleted: Boolean = false,
 ) {

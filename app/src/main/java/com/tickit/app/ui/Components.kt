@@ -183,10 +183,24 @@ fun TaskCard(
                         )
                     }
                     if (task.done) {
-                        Text("Ticked off ✓", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(top = 2.dp))
-                    } else if (task.dueAt != null || listName != null || clashes) {
+                        Text(
+                            if (task.repeat == com.tickit.app.data.Repeat.NONE) "Ticked off ✓" else "Ticked off ✓ · ${task.repeat.resetsText.lowercase()}",
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(top = 2.dp),
+                        )
+                    } else if (task.dueAt != null || listName != null || clashes || task.repeat != com.tickit.app.data.Repeat.NONE) {
                         Spacer(Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (task.repeat != com.tickit.app.data.Repeat.NONE) {
+                                Row(
+                                    Modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 6.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(Icons.Rounded.Autorenew, null, Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                                    Spacer(Modifier.width(3.dp))
+                                    Text(if (task.repeat == com.tickit.app.data.Repeat.WEEKLY) "Weekly" else "Monthly",
+                                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                                }
+                            }
                             DueChip(task, now)
                             if (clashes) {
                                 Icon(Icons.Rounded.Warning, "Clashes with another task", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
@@ -488,7 +502,7 @@ fun ListPill(
 
 /** Shown when everything in the list is ticked, just before the ticked tasks clear away. */
 @Composable
-fun CelebrationCard(count: Int) {
+fun CelebrationCard(count: Int, repeat: com.tickit.app.data.Repeat = com.tickit.app.data.Repeat.NONE) {
     val bounce = remember { Animatable(0.6f) }
     LaunchedEffect(Unit) { bounce.animateTo(1f, spring(Spring.DampingRatioHighBouncy, Spring.StiffnessLow)) }
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth().scale(bounce.value)) {
@@ -496,7 +510,11 @@ fun CelebrationCard(count: Int) {
             Text("🎉", style = MaterialTheme.typography.displaySmall)
             Text("All done!", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
             Text(
-                "You ticked off all $count. Clearing them away…",
+                when (repeat) {
+                    com.tickit.app.data.Repeat.WEEKLY -> "You ticked off all $count for this week."
+                    com.tickit.app.data.Repeat.MONTHLY -> "You ticked off all $count for this month."
+                    else -> "You ticked off all $count. Clearing them away…"
+                },
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
         }

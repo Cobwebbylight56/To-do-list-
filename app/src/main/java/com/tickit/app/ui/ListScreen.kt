@@ -1,0 +1,410 @@
+package com.tickit.app.ui
+
+import android.app.AlarmManager
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tickit.app.data.Priority
+import com.tickit.app.data.Repeat
+import com.tickit.app.logic.Format
+import com.tickit.app.logic.Repeats
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Undo
+import com.tickit.app.data.Task
+import com.tickit.app.data.TaskList
+import com.tickit.app.data.TodoData
+import com.tickit.app.logic.CalendarHelper
+import com.tickit.app.logic.Clashes
+import com.tickit.app.ui.theme.ListColors
+import com.tickit.app.ui.theme.SectionLabel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** Describes one of the boxes on the home page. */
+data class ViewInfo(val key: String, val name: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val color: Color, val list: TaskList?, val repeat: Repeat)
+
+@Composable
+fun viewInfo(key: String, data: TodoData): ViewInfo = when (key) {
+    TodoViewModel.WEEKLY -> ViewInfo(key, "Weekly", Icons.Rounded.EventRepeat, Color(0xFF0EA5A4), null, Repeat.WEEKLY)
+    TodoViewModel.MONTHLY -> ViewInfo(key, "Monthly", Icons.Rounded.CalendarMonth, Color(0xFF7C3AED), null, Repeat.MONTHLY)
+    TodoViewModel.ALL -> ViewInfo(key, "All tasks", Icons.Rounded.Star, MaterialTheme.colorScheme.primary, null, Repeat.NONE)
+    else -> {
+        val l = data.visibleLists.firstOrNull { it.id == key }
+        if (l == null) ViewInfo(TodoViewModel.ALL, "All tasks", Icons.Rounded.Star, MaterialTheme.colorScheme.primary, null, Repeat.NONE)
+        else ViewInfo(key, l.name, Symbols.of(l.icon).icon, ListColors[l.colorIndex % ListColors.size], l, Repeat.NONE)
+    }
+}
+
+/** Which tasks belong in a box. */
+fun tasksFor(key: String, tasks: List<Task>): List<Task> = when (key) {
+    TodoViewModel.ALL -> tasks
+    TodoViewModel.WEEKLY -> tasks.filter { it.repeat == Repeat.WEEKLY }
+    TodoViewModel.MONTHLY -> tasks.filter { it.repeat == Repeat.MONTHLY }
+    else -> tasks.filter { it.listId == key }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ListScreen(
+    vm: TodoViewModel,
+    onBack: () -> Unit,
+    onEdit: (Task) -> Unit,
+    onNew: (title: String, listId: String, repeat: Repeat) -> Unit,
+) {
+    val data by vm.repo.data.collectAsStateWithLifecycle()
+    val viewKey by vm.selectedView.collectAsStateWithLifecycle()
+    val now by vm.now.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val view = LocalView.current
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    val info = viewInfo(viewKey, data)
+    val showingAll = info.key == TodoViewModel.ALL || info.list == null
+    val listNames = remember(data) { data.visibleLists.filter { it.id != TodoData.MAIN_LIST_ID }.associate { it.id to it.name } }
+    val current = data.currentTasks
+    val shown = remember(current, info.key) { tasksFor(info.key, current) }
+    val clashes = remember(current, now) { Clashes.findAll(current, now) }
+    val clashingIds = remember(clashes) { clashes.flatMap { listOf(it.first.id, it.second.id) }.toSet() }
+    val cleared = remember(data, info.key) {
+        tasksFor(info.key, data.liveTasks.filter { it.archived }).sortedByDescending { it.doneAt ?: 0 }
+    }
+
+    var showCleared by rememberSaveable { mutableStateOf(false) }
+    var editList by remember { mutableStateOf(false) }
+    var celebrating by remember { mutableStateOf(false) }
+
+    fun buzz() {
+        view.performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY)
+    }
+
+    // Ticked tasks stay (with a tick) until everything here is ticked. Then celebrate and clear
+    // the one-off ones away. Weekly/monthly ones stay ticked until their reset day.
+    val allDone = shown.isNotEmpty() && shown.all { it.done }
+    val latestShown by rememberUpdatedState(shown)
+    LaunchedEffect(allDone, info.key) {
+        if (!allDone) { celebrating = false; return@LaunchedEffect }
+        celebrating = true
+        delay(2800)
+        celebrating = false
+        val ids = latestShown.filter { it.done && it.repeat == Repeat.NONE }.map { it.id }
+        if (ids.isEmpty()) return@LaunchedEffect
+        vm.repo.archive(ids)
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            val r = snackbar.showSnackbar("Cleared ${ids.size} ticked task${if (ids.size == 1) "" else "s"}", "Undo", duration = SnackbarDuration.Short)
+            if (r == SnackbarResult.ActionPerformed) vm.repo.unarchive(ids)
+        }
+    }
+
+    fun toggle(t: Task) {
+        if (!t.done) buzz()
+        vm.repo.setDone(t.id, !t.done)
+    }
+
+    fun delete(t: Task) {
+        vm.repo.deleteTask(t.id)
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            val r = snackbar.showSnackbar("Deleted \"${t.title}\"", "Undo", duration = SnackbarDuration.Short)
+            if (r == SnackbarResult.ActionPerformed) vm.repo.restoreTask(t.id)
+        }
+    }
+
+    val newListId = info.list?.id ?: TodoData.MAIN_LIST_ID
+    val menu = rememberTaskMenu(vm, ::delete)
+
+    Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            snackbarHost = { SnackbarHost(snackbar) },
+            topBar = {
+                TopAppBar(
+                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back to home") } },
+                    title = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(info.icon, null, tint = info.color, modifier = Modifier.size(22.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(info.name, style = MaterialTheme.typography.titleLarge)
+                        }
+                    },
+                    actions = {
+                        if (info.list != null) IconButton(onClick = { editList = true }) { Icon(Icons.Rounded.Edit, "Edit list") }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                )
+            },
+            floatingActionButton = {
+                ExtendedFloatingActionButton(
+                    onClick = { onNew("", newListId, info.repeat) },
+                    icon = { Icon(Icons.Rounded.Add, null) },
+                    text = { Text("New task") },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                )
+            },
+        ) { pad ->
+            LazyColumn(
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding() + 4.dp, bottom = pad.calculateBottomPadding() + 96.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                item(key = "hero") {
+                    HeroCard(title = info.name, left = shown.count { !it.done }, doneToday = shown.count { it.done }, now = now)
+                }
+                if (info.repeat != Repeat.NONE) {
+                    item(key = "resets") {
+                        Surface(shape = MaterialTheme.shapes.medium, color = info.color.copy(alpha = 0.12f)) {
+                            Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.Autorenew, null, tint = info.color)
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    "${info.repeat.resetsText}. Next reset: ${Format.date(Repeats.nextReset(info.repeat, now)).substringBeforeLast(' ')}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                        }
+                    }
+                }
+                item(key = "quick") {
+                    QuickAddBar(
+                        onAdd = { title ->
+                            vm.repo.upsertTask(Task(listId = newListId, title = title, repeat = info.repeat))
+                            buzz()
+                        },
+                        onMore = { title -> onNew(title, newListId, info.repeat) },
+                    )
+                }
+
+                if (celebrating) {
+                    item(key = "celebrate") { CelebrationCard(shown.size, info.repeat) }
+                } else if (allDone && info.repeat != Repeat.NONE) {
+                    item(key = "done-period") {
+                        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer) {
+                            Text(
+                                "✓ All done for this ${if (info.repeat == Repeat.WEEKLY) "week" else "month"}! The ticks clear on ${Format.date(Repeats.nextReset(info.repeat, now)).substringBeforeLast(' ')}.",
+                                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(14.dp),
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
+                    }
+                }
+
+                if (shown.isEmpty()) {
+                    item(key = "empty") { EmptyState(cleared.isNotEmpty(), info.repeat) }
+                }
+
+                Priority.entries.forEach { p ->
+                    val group = shown.filter { it.priority == p }
+                        .sortedWith(compareBy<Task>({ it.done }, { it.dueAt ?: Long.MAX_VALUE }, { it.createdAt }))
+                    if (group.isNotEmpty()) {
+                        item(key = "h-$p") { SectionHeader(p, group.count { it.done }, group.size, Modifier.animateItem()) }
+                        items(group, key = { it.id }) { t ->
+                            SwipeableTask(
+                                task = t, now = now,
+                                listName = if (showingAll) listNames[t.listId] else null,
+                                clashes = t.id in clashingIds,
+                                onToggle = { toggle(t) },
+                                onDelete = { delete(t) },
+                                onClick = { vm.repo.markChecked(t.id); onEdit(t) },
+                                menu = menu,
+                                modifier = Modifier.animateItem(),
+                            )
+                        }
+                    }
+                }
+
+                if (cleared.isNotEmpty()) {
+                    item(key = "cleared-h") {
+                        val rot by animateFloatAsState(if (showCleared) 180f else 0f, label = "rot")
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 18.dp).clip(MaterialTheme.shapes.small)
+                                .clickable { showCleared = !showCleared }.padding(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Rounded.History, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("FINISHED EARLIER  ${cleared.size}", style = SectionLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                            Icon(Icons.Rounded.ExpandMore, if (showCleared) "Hide" else "Show", Modifier.rotate(rot))
+                        }
+                    }
+                    if (showCleared) {
+                        items(cleared.take(50), key = { "c-" + it.id }) { t ->
+                            ClearedRow(t, onRestore = { vm.repo.restore(t.id) }, modifier = Modifier.animateItem())
+                        }
+                    }
+                }
+            }
+        }
+        AnimatedVisibility(celebrating, enter = fadeIn(), exit = fadeOut()) {
+            Confetti(Modifier.fillMaxSize())
+        }
+    }
+
+    if (editList && info.list != null) {
+        val l = info.list
+        ListDialog(
+            existing = l,
+            onDismiss = { editList = false },
+            onSave = { name, color, icon -> vm.repo.upsertList(l.copy(name = name, colorIndex = color, icon = icon)); editList = false },
+            onDelete = { vm.repo.deleteList(l.id); editList = false; onBack() },
+        )
+    }
+}
+
+/** The press-and-hold menu actions, shared by the home page and list pages. */
+@Composable
+fun rememberTaskMenu(vm: TodoViewModel, delete: (Task) -> Unit): TaskMenuActions {
+    val context = LocalContext.current
+    val latestDelete by rememberUpdatedState(delete)
+    return remember(vm) {
+        TaskMenuActions(
+            setPriority = { t, p -> vm.repo.editTask(t.id) { it.copy(priority = p) } },
+            snooze = { t -> vm.repo.editTask(t.id) { it.copy(dueAt = System.currentTimeMillis() + 3_600_000L, remindBeforeMinutes = 0) } },
+            addToCalendar = { t -> CalendarHelper.addToCalendar(context, t) },
+            delete = { t -> latestDelete(t) },
+        )
+    }
+}
+
+@Composable
+fun SwipeableTask(
+    task: Task, now: Long, listName: String?, clashes: Boolean,
+    onToggle: () -> Unit, onDelete: () -> Unit, onClick: () -> Unit, menu: TaskMenuActions, modifier: Modifier = Modifier,
+) {
+    SwipeRow(
+        right = SwipeAction(
+            if (task.done) "Untick" else "Tick off",
+            if (task.done) Icons.AutoMirrored.Rounded.Undo else Icons.Rounded.Check,
+            MaterialTheme.colorScheme.secondary, onToggle,
+        ),
+        left = SwipeAction("Delete", Icons.Rounded.Delete, MaterialTheme.colorScheme.error, onDelete, slidesAway = true),
+        modifier = modifier,
+    ) {
+        TaskCard(task, now, listName, clashes, onToggle, onClick, menu)
+    }
+}
+
+@Composable
+private fun ClearedRow(task: Task, onRestore: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceContainer, modifier = modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            SymbolBubble(com.tickit.app.logic.IconGuess.iconFor(task), size = 30.dp, faded = true)
+            Spacer(Modifier.width(10.dp))
+            Text(task.title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough, modifier = Modifier.weight(1f), maxLines = 1)
+            TextButton(onClick = onRestore) { Text("Bring back") }
+        }
+    }
+}
+
+@Composable
+private fun EmptyState(hadTasks: Boolean, repeat: Repeat) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.size(88.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) { Text(if (hadTasks) "🎉" else "✓", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary) }
+        Spacer(Modifier.height(16.dp))
+        Text(
+            when {
+                hadTasks -> "All clear!"
+                repeat == Repeat.WEEKLY -> "No weekly tasks yet"
+                repeat == Repeat.MONTHLY -> "No monthly tasks yet"
+                else -> "Nothing to do yet"
+            },
+            style = MaterialTheme.typography.titleLarge,
+        )
+        Text(
+            (if (repeat != Repeat.NONE) "Add things you do every ${if (repeat == Repeat.WEEKLY) "week" else "month"}, like bins or bills.\n" else "") +
+                "Type in the box above or tap New task.\nTap the circle to tick off · Hold a task for more options",
+            style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp),
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ListDialog(
+    existing: TaskList?,
+    onDismiss: () -> Unit,
+    onSave: (String, Int, String?) -> Unit,
+    onDelete: (() -> Unit)? = null,
+) {
+    var name by remember { mutableStateOf(existing?.name ?: "") }
+    var color by remember { mutableIntStateOf(existing?.colorIndex ?: 1) }
+    var icon by remember { mutableStateOf(existing?.icon ?: "task") }
+    var confirmDelete by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (existing == null) "New list" else "Edit list") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("Name, e.g. House, Car, Shopping") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text("Symbol", style = SectionLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Symbols.all.forEach { s ->
+                        val sel = s.key == icon
+                        Box(
+                            Modifier.size(38.dp).clip(CircleShape)
+                                .background(if (sel) s.color else s.color.copy(alpha = 0.12f))
+                                .clickable {
+                                    icon = s.key
+                                    if (name.isBlank()) name = s.label
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(s.icon, s.label, tint = if (sel) Color.White else s.color, modifier = Modifier.size(20.dp)) }
+                    }
+                }
+                Text("Colour", style = SectionLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ListColors.forEachIndexed { i, c ->
+                        Box(
+                            Modifier.size(32.dp).clip(CircleShape).background(c).clickable { color = i },
+                            contentAlignment = Alignment.Center,
+                        ) { if (i == color) Icon(Icons.Rounded.Check, "Selected", tint = Color.White, modifier = Modifier.size(18.dp)) }
+                    }
+                }
+                if (existing != null && onDelete != null) {
+                    TextButton(onClick = { if (confirmDelete) onDelete() else confirmDelete = true }, modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                        Text(if (confirmDelete) "Tap again to delete list and its tasks" else "Delete list")
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(name.trim(), color, icon) }, enabled = name.isNotBlank()) { Text("Done") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}

@@ -8,6 +8,9 @@ import com.tickit.app.logic.Attention
 import com.tickit.app.logic.AttentionReason
 import com.tickit.app.logic.Clashes
 import com.tickit.app.logic.IconGuess
+import com.tickit.app.logic.Repeats
+import com.tickit.app.data.Repeat
+import java.util.Calendar
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -93,5 +96,33 @@ class LogicTest {
         val t = task("a", hour).copy(done = true, archived = true)
         assertFalse(t.isActive)
         assertTrue(TodoData(tasks = listOf(t)).currentTasks.isEmpty())
+    }
+
+    private fun at(y: Int, m: Int, d: Int, h: Int = 12) = Calendar.getInstance().apply { clear(); set(y, m - 1, d, h, 0) }.timeInMillis
+
+    @Test fun weeklyTicksResetOnMonday() {
+        val sat = at(2026, 12, 5)   // Saturday
+        val sun = at(2026, 12, 6)   // Sunday, same week
+        val mon = at(2026, 12, 7)   // Monday, new week
+        val bins = Task(listId = "main", title = "Bins", repeat = Repeat.WEEKLY, done = true, doneAt = sat)
+        assertNull(Repeats.refresh(bins, sun))           // still this week: stays ticked
+        val reset = Repeats.refresh(bins, mon)!!
+        assertFalse(reset.done)
+        assertNull(reset.doneAt)
+        assertEquals(at(2026, 12, 14, 0), Repeats.nextReset(Repeat.WEEKLY, mon))
+    }
+
+    @Test fun monthlyTicksResetOnTheFirst() {
+        val rent = Task(listId = "main", title = "Rent", repeat = Repeat.MONTHLY, done = true, doneAt = at(2026, 11, 3),
+            dueAt = at(2026, 11, 3, 9))
+        assertNull(Repeats.refresh(rent, at(2026, 11, 30)))
+        val reset = Repeats.refresh(rent, at(2026, 12, 1))!!
+        assertFalse(reset.done)
+        assertEquals(at(2026, 12, 3, 9), reset.dueAt)    // due date moves on a month
+    }
+
+    @Test fun oneOffTasksNeverReset() {
+        val t = Task(listId = "main", title = "x", done = true, doneAt = at(2026, 1, 1))
+        assertNull(Repeats.refresh(t, at(2026, 12, 7)))
     }
 }

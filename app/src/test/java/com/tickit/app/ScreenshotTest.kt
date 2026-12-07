@@ -59,13 +59,13 @@ class ScreenshotTest {
     }
 
     @Test fun home() {
-        compose.setContent { TickitTheme { HomeScreen(vm, {}, { _, _ -> }, {}) } }
+        compose.setContent { TickitTheme { HomeScreen(vm, {}, {}, { _, _, _ -> }, {}) } }
         compose.onRoot().captureRoboImage("build/screenshots/1_home.png")
     }
 
     @Config(qualifiers = "+night")
     @Test fun homeDark() {
-        compose.setContent { TickitTheme { HomeScreen(vm, {}, { _, _ -> }, {}) } }
+        compose.setContent { TickitTheme { HomeScreen(vm, {}, {}, { _, _, _ -> }, {}) } }
         compose.onRoot().captureRoboImage("build/screenshots/2_home_dark.png")
     }
 
@@ -74,7 +74,7 @@ class ScreenshotTest {
         val task = data.tasks.first { it.title == "Call the dentist" }
         compose.setContent {
             TickitTheme {
-                TaskEditorScreen(task, "", data.visibleLists, TodoData.MAIN_LIST_ID, data.currentTasks, {}, {}, {})
+                TaskEditorScreen(task, "", com.tickit.app.data.Repeat.NONE, data.visibleLists, TodoData.MAIN_LIST_ID, data.currentTasks, {}, {}, {})
             }
         }
         compose.waitForIdle()
@@ -83,7 +83,7 @@ class ScreenshotTest {
 
     @Test fun tapTaskOpensEditor() {
         var opened: String? = null
-        compose.setContent { TickitTheme { HomeScreen(vm, { opened = it.title }, { _, _ -> }, {}) } }
+        compose.setContent { TickitTheme { HomeScreen(vm, {}, { opened = it.title }, { _, _, _ -> }, {}) } }
         compose.onNodeWithText("Book MOT for the car").performClick()
         compose.waitForIdle()
         org.junit.Assert.assertEquals("Book MOT for the car", opened)

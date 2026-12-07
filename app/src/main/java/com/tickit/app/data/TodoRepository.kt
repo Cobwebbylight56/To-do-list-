@@ -65,14 +65,26 @@ class TodoRepository(context: Context) {
 
     fun restoreTask(id: String) = editTask(id) { it.copy(deleted = false) }
 
-    /** Clear ticked tasks away once a whole list is done. */
+    /** Untick weekly/monthly tasks when a new week/month starts. Only writes if something changed. */
+    fun refreshRepeating(at: Long = System.currentTimeMillis()) {
+        if (_data.value.tasks.none { com.tickit.app.logic.Repeats.refresh(it, at) != null }) return
+        update { d ->
+            d.copy(tasks = d.tasks.map { t ->
+                com.tickit.app.logic.Repeats.refresh(t, at)?.copy(updatedAt = at) ?: t
+            })
+        }
+    }
+
+    /** Clear ticked tasks away once a whole list is done. Repeating tasks are never cleared. */
     fun archive(ids: Collection<String>) = setArchived(ids, true)
 
     fun unarchive(ids: Collection<String>) = setArchived(ids, false)
 
     private fun setArchived(ids: Collection<String>, value: Boolean) = update { d ->
         val t = now()
-        d.copy(tasks = d.tasks.map { if (it.id in ids) it.copy(archived = value, updatedAt = t) else it })
+        d.copy(tasks = d.tasks.map {
+            if (it.id in ids && (!value || it.repeat == com.tickit.app.data.Repeat.NONE)) it.copy(archived = value, updatedAt = t) else it
+        })
     }
 
     /** Bring a cleared task back as not done. */

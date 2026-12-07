@@ -14,6 +14,7 @@ class TodoApp : Application() {
         super.onCreate()
         instance = this
         repo = TodoRepository(this)
+        repo.refreshRepeating()
         Notifications.createChannels(this)
         val scheduler = ReminderScheduler(this)
         repo.onChanged = { scheduler.syncAll(it.tasks) }
