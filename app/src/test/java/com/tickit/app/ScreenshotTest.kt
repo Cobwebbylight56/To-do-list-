@@ -2,6 +2,8 @@ package com.tickit.app
 
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.tickit.app.data.Priority
@@ -10,7 +12,7 @@ import com.tickit.app.data.TaskList
 import com.tickit.app.data.TodoData
 import com.tickit.app.ui.HomeScreen
 import com.tickit.app.ui.SyncScreen
-import com.tickit.app.ui.TaskEditorSheet
+import com.tickit.app.ui.TaskEditorScreen
 import com.tickit.app.ui.TodoViewModel
 import com.tickit.app.ui.theme.TickitTheme
 import org.junit.Before
@@ -24,7 +26,7 @@ import org.robolectric.annotation.GraphicsMode
 /** Renders the main screens to PNGs in app/build/screenshots so the design can be checked. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [33], qualifiers = "w411dp-h891dp-xxhdpi")
 class ScreenshotTest {
     @get:Rule val compose = createComposeRule()
     private lateinit var vm: TodoViewModel
@@ -57,13 +59,13 @@ class ScreenshotTest {
     }
 
     @Test fun home() {
-        compose.setContent { TickitTheme { HomeScreen(vm, null, {}, {}) } }
+        compose.setContent { TickitTheme { HomeScreen(vm, {}, { _, _ -> }, {}) } }
         compose.onRoot().captureRoboImage("build/screenshots/1_home.png")
     }
 
     @Config(qualifiers = "+night")
     @Test fun homeDark() {
-        compose.setContent { TickitTheme { HomeScreen(vm, null, {}, {}) } }
+        compose.setContent { TickitTheme { HomeScreen(vm, {}, { _, _ -> }, {}) } }
         compose.onRoot().captureRoboImage("build/screenshots/2_home_dark.png")
     }
 
@@ -72,11 +74,19 @@ class ScreenshotTest {
         val task = data.tasks.first { it.title == "Call the dentist" }
         compose.setContent {
             TickitTheme {
-                TaskEditorSheet(task, data.visibleLists, TodoData.MAIN_LIST_ID, data.liveTasks, {}, {}, {})
+                TaskEditorScreen(task, "", data.visibleLists, TodoData.MAIN_LIST_ID, data.currentTasks, {}, {}, {})
             }
         }
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("build/screenshots/3_editor.png")
+    }
+
+    @Test fun tapTaskOpensEditor() {
+        var opened: String? = null
+        compose.setContent { TickitTheme { HomeScreen(vm, { opened = it.title }, { _, _ -> }, {}) } }
+        compose.onNodeWithText("Book MOT for the car").performClick()
+        compose.waitForIdle()
+        org.junit.Assert.assertEquals("Book MOT for the car", opened)
     }
 
     @Test fun sync() {

@@ -22,6 +22,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.ui.draw.scale
+import com.tickit.app.data.TodoData
+import com.tickit.app.logic.IconGuess
 import com.tickit.app.data.Priority
 import com.tickit.app.data.Task
 import com.tickit.app.data.TaskList
@@ -39,38 +50,46 @@ private val durationOptions = listOf(15, 30, 60, 120, 240)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun TaskEditorSheet(
+fun TaskEditorScreen(
     existing: Task?,
+    initialTitle: String,
     lists: List<TaskList>,
     defaultListId: String,
     allTasks: List<Task>,
-    onDismiss: () -> Unit,
+    onClose: () -> Unit,
     onSave: (Task) -> Unit,
     onDelete: (Task) -> Unit,
 ) {
     val context = LocalContext.current
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val dark = isSystemInDarkTheme()
 
-    var title by remember { mutableStateOf(existing?.title ?: "") }
+    var title by remember { mutableStateOf(existing?.title ?: initialTitle) }
     var notes by remember { mutableStateOf(existing?.notes ?: "") }
     var priority by remember { mutableStateOf(existing?.priority ?: Priority.SOON) }
     var dueAt by remember { mutableStateOf(existing?.dueAt) }
     var remindBefore by remember { mutableStateOf<Int?>(if (existing != null) existing.remindBeforeMinutes else 0) }
     var duration by remember { mutableIntStateOf(existing?.durationMinutes ?: 30) }
     var listId by remember { mutableStateOf(existing?.listId ?: defaultListId) }
+    var icon by remember { mutableStateOf(existing?.icon) } // null = pick from the title
     var addToCalendar by remember { mutableStateOf(false) }
     var pickDate by remember { mutableStateOf(false) }
     var pickTime by remember { mutableStateOf(false) }
+    var askDiscard by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
 
-    val draft = (existing ?: Task(listId = listId, title = "")).copy(
+    val base = remember { existing ?: Task(listId = defaultListId, title = "") }
+    val draft = base.copy(
         title = title.trim(), notes = notes.trim(), priority = priority, dueAt = dueAt,
-        remindBeforeMinutes = remindBefore, durationMinutes = duration, listId = listId,
+        remindBeforeMinutes = remindBefore, durationMinutes = duration, listId = listId, icon = icon,
     )
     val clashes = remember(dueAt, duration, remindBefore, allTasks) { Clashes.clashesWith(draft, allTasks) }
+    val changed = if (existing == null) title.isNotBlank() else
+        title.trim() != existing.title.trim() || notes.trim() != existing.notes.trim() || priority != existing.priority ||
+            dueAt != existing.dueAt || remindBefore != existing.remindBeforeMinutes || duration != existing.durationMinutes ||
+            listId != existing.listId || icon != existing.icon
 
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { if (existing == null) runCatching { focus.requestFocus() } }
+    LaunchedEffect(Unit) { if (existing == null && initialTitle.isBlank()) runCatching { focus.requestFocus() } }
 
     fun save() {
         if (title.isBlank()) return
@@ -79,21 +98,70 @@ fun TaskEditorSheet(
         if (addToCalendar && saved.dueAt != null) CalendarHelper.addToCalendar(context, saved)
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = MaterialTheme.colorScheme.surface) {
+    fun back() {
+        if (changed) askDiscard = true else onClose()
+    }
+    BackHandler { back() }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = { Text(if (existing == null) "New task" else "Edit task") },
+                navigationIcon = { IconButton(onClick = ::back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
+                actions = {
+                    if (existing != null) {
+                        IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Rounded.Delete, "Delete", tint = MaterialTheme.colorScheme.error) }
+                    }
+                    TextButton(onClick = ::save, enabled = title.isNotBlank()) {
+                        Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Done")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+            )
+        },
+        bottomBar = {
+            Surface(color = MaterialTheme.colorScheme.background) {
+                Button(
+                    onClick = ::save, enabled = title.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 16.dp, vertical = 10.dp).height(54.dp),
+                    shape = MaterialTheme.shapes.medium,
+                ) {
+                    Icon(Icons.Rounded.Check, null); Spacer(Modifier.width(8.dp))
+                    Text(if (existing == null) "Add task" else "Save changes", style = MaterialTheme.typography.titleMedium)
+                }
+            }
+        },
+    ) { pad ->
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
+            Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            Text(if (existing == null) "New task" else "Edit task", style = MaterialTheme.typography.headlineMedium)
-
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SymbolBubble(icon ?: IconGuess.guess(title), size = 52.dp)
+                Spacer(Modifier.width(12.dp))
             OutlinedTextField(
                 value = title, onValueChange = { title = it },
                 placeholder = { Text("What needs doing?") },
                 textStyle = MaterialTheme.typography.titleMedium,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                modifier = Modifier.weight(1f).focusRequester(focus),
                 shape = MaterialTheme.shapes.small,
             )
+            }
+
+            // Symbol picker
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Label("SYMBOL")
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        SymbolChoice("Auto", Icons.Rounded.AutoAwesome, MaterialTheme.colorScheme.primary, icon == null) { icon = null }
+                    }
+                    items(Symbols.all) { s ->
+                        SymbolChoice(s.label, s.icon, s.color, icon == s.key) { icon = s.key }
+                    }
+                }
+            }
 
             // Priority picker: 2 x 2 grid of big, easy-to-hit cards.
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -199,14 +267,15 @@ fun TaskEditorSheet(
                 }
             }
 
-            if (lists.size > 1) {
+            if (lists.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Label("LIST")
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = listId == TodoData.MAIN_LIST_ID, onClick = { listId = TodoData.MAIN_LIST_ID }, label = { Text("No list") })
                         lists.forEach { l ->
                             FilterChip(
                                 selected = listId == l.id, onClick = { listId = l.id }, label = { Text(l.name) },
-                                leadingIcon = { Box(Modifier.size(8.dp).clip(CircleShape).background(ListColors[l.colorIndex % ListColors.size])) },
+                                leadingIcon = { Icon(Symbols.of(l.icon).icon, null, Modifier.size(16.dp), tint = ListColors[l.colorIndex % ListColors.size]) },
                             )
                         }
                     }
@@ -221,20 +290,26 @@ fun TaskEditorSheet(
                 shape = MaterialTheme.shapes.small,
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (existing != null) {
-                    IconButton(onClick = { onDelete(existing) }) { Icon(Icons.Rounded.Delete, "Delete", tint = MaterialTheme.colorScheme.error) }
-                    if (existing.dueAt != null) {
-                        IconButton(onClick = { CalendarHelper.addToCalendar(context, draft) }) { Icon(Icons.Rounded.Event, "Add to calendar") }
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = onDismiss) { Text("Cancel") }
-                Button(onClick = ::save, enabled = title.isNotBlank(), contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp)) {
-                    Text(if (existing == null) "Add task" else "Save")
-                }
-            }
         }
+    }
+
+    if (askDiscard) {
+        AlertDialog(
+            onDismissRequest = { askDiscard = false },
+            title = { Text("Save your changes?") },
+            confirmButton = { Button(onClick = { askDiscard = false; save() }, enabled = title.isNotBlank()) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { askDiscard = false; onClose() }) { Text("Don't save") } },
+        )
+    }
+    if (confirmDelete && existing != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete \"${existing.title}\"?") },
+            confirmButton = {
+                TextButton(onClick = { confirmDelete = false; onDelete(existing) }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+        )
     }
 
     if (pickDate) {
@@ -270,6 +345,21 @@ fun TaskEditorSheet(
             },
             dismissButton = { TextButton(onClick = { pickTime = false }) { Text("Cancel") } },
         )
+    }
+}
+
+@Composable
+private fun SymbolChoice(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, color: androidx.compose.ui.graphics.Color, selected: Boolean, onClick: () -> Unit) {
+    val scale by animateFloatAsState(if (selected) 1.12f else 1f, spring(Spring.DampingRatioMediumBouncy), label = "sym")
+    Column(
+        Modifier.width(64.dp).clip(MaterialTheme.shapes.small).clickable(onClick = onClick).padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier.size(44.dp).scale(scale).clip(CircleShape).background(if (selected) color else color.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon, label, tint = if (selected) androidx.compose.ui.graphics.Color.White else color, modifier = Modifier.size(22.dp)) }
+        Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, color = if (selected) color else MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

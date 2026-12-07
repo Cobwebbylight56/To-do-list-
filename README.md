@@ -11,13 +11,17 @@ It was planned using the agents in [agency-agents](https://github.com/msitarzews
 | **How soon things need doing** | Every task is **Do now** (as soon as possible), **Soon**, **Can wait** or **Someday**. The home screen groups tasks under coloured headings in that order. |
 | **Save to calendar** | Turn on *Also save to my calendar* when adding a task, or tap the calendar icon on a task. Samsung Calendar (or Google Calendar) opens with the event filled in. |
 | **Knowing when to cross it off** | Give a task a time and Tickit tells you when it's due ("Time to tick off: …"), with **Done** and **Snooze 1 h** buttons right on the notification. Late tasks turn red and say "Overdue". |
-| **Several lists, main one on top** | Make as many lists as you like (Home, Work, Shopping…). Your main list (★) is always first. Long-press a list to rename it, recolour it, make it your main list or delete it. **All** shows every list together. |
+| **Ticks stay until the list is finished** | Ticking a task shows a ✓ and keeps it in place (faded, crossed out). When everything in the list is ticked you get confetti and "All done!", then the ticked tasks clear away (with Undo). Cleared tasks are kept under *Finished earlier*, where you can bring them back. |
+| **Symbols** | Every task gets a symbol (car, shopping, house, decorating, repairs, garden, reminder, bills, health, gifts, food, laundry, pets, call, email, appointment, travel, work, school, fitness). It's picked from the words you type ("Book MOT" → car), or choose your own. Lists have symbols too. |
+| **All first, then your lists** | **★ All** is always the first tab and shows everything. Make as many lists as you like (House, Car, Shopping…). Long-press a list to rename it or change its symbol or colour. |
 | **Things you haven't checked on** | The *Needs your attention* card at the top lists overdue tasks, tasks due soon, and tasks you haven't looked at for a while (1 day for *Do now*, 3 for *Soon*, 7 for *Can wait*, 14 for *Someday*). Tap **Done**, **Still on it** or **Later**. You also get a quiet round-up notification each morning around 9 am. |
 | **Reminder notifications** | Choose: at due time, 15 min before, 1 hour before, 1 day before, or none. Reminders are set again after the phone restarts. |
 | **Clashing reminders** | Each task has a length (15 min to half a day). If two tasks overlap, or their reminders go off within 10 minutes of each other, Tickit warns you while you're adding the task, shows a ⚠ on the task, and lists every clash in a red card at the top. |
 | **Phone to phone** | Open **Sync** (⇄ icon). One phone taps **Make visible**, the other taps **Find phone**, both check the same 4-digit code and tap **Accept**. Lists are swapped over Bluetooth/Wi-Fi with no internet needed. Both phones keep everything, and for each task the most recent change wins. Deletions sync too. You can also **Send file** with Quick Share and use **Import from file** on the other phone. |
 
-Gestures: swipe a task **right** to tick it off, **left** to delete it (with Undo). Light and dark mode follow the phone's setting.
+Editing: tap a task (or its ✎ button) to open the edit page, which has **← Back** and **Done** at the top and a big Save button at the bottom.
+
+Quick ways to work: type in the *Quick add* box and press enter; tap the circle to tick off (with a buzz and a bounce); swipe **right** to tick/untick, **left** to delete; **press and hold** a task for a menu (edit, change priority, remind in 1 hour, save to calendar, delete). Light and dark mode follow the phone's setting.
 
 ## Building and installing
 

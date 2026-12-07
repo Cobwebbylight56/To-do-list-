@@ -7,6 +7,7 @@ import com.tickit.app.data.TodoData
 import com.tickit.app.logic.Attention
 import com.tickit.app.logic.AttentionReason
 import com.tickit.app.logic.Clashes
+import com.tickit.app.logic.IconGuess
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -74,5 +75,23 @@ class LogicTest {
         val a = TodoData(tasks = listOf(t))
         val b = TodoData(tasks = listOf(t.copy(deleted = true, updatedAt = now + 5)))
         assertTrue(Merge.merge(a, b).tasks.single().deleted)
+    }
+
+    @Test fun symbolsAreGuessedFromTitles() {
+        assertEquals("car", IconGuess.guess("Book MOT for the car"))
+        assertEquals("shop", IconGuess.guess("Buy milk"))
+        assertEquals("decorate", IconGuess.guess("Paint the hallway"))
+        assertEquals("house", IconGuess.guess("Clean the kitchen"))
+        assertEquals("pets", IconGuess.guess("Walk the dog"))
+        assertEquals("health", IconGuess.guess("Pick up prescription"))
+        assertEquals("money", IconGuess.guess("Pay the electric bill"))
+        assertEquals("reminder", IconGuess.guess("Remember to smile"))
+        assertEquals("task", IconGuess.guess("Something else"))
+    }
+
+    @Test fun archivedTasksAreNotActive() {
+        val t = task("a", hour).copy(done = true, archived = true)
+        assertFalse(t.isActive)
+        assertTrue(TodoData(tasks = listOf(t)).currentTasks.isEmpty())
     }
 }

@@ -73,3 +73,8 @@ dependencies {
     testImplementation("androidx.test:core:1.6.1")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
+
+// Maven Central sometimes rate-limits 1.0.16 of this large file; 1.0.17 works the same.
+configurations.all {
+    resolutionStrategy.force("org.robolectric:nativeruntime-dist-compat:1.0.17")
+}

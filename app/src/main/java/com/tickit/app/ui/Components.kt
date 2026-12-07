@@ -31,6 +31,26 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import com.tickit.app.logic.IconGuess
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -46,25 +66,35 @@ import com.tickit.app.ui.theme.color
 @Composable
 fun CheckCircle(checked: Boolean, color: Color, onToggle: () -> Unit, modifier: Modifier = Modifier) {
     val fill by animateColorAsState(if (checked) color else Color.Transparent, label = "fill")
-    val scale by animateFloatAsState(if (checked) 1f else 0.4f, label = "tick")
+    // Little "pop" when ticked.
+    val pop = remember { Animatable(1f) }
+    var first by remember { mutableStateOf(true) }
+    LaunchedEffect(checked) {
+        if (first) { first = false; return@LaunchedEffect }
+        if (checked) {
+            pop.animateTo(1.35f, tween(110))
+            pop.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
+        }
+    }
     Box(
         modifier
-            .size(44.dp) // big touch target
+            .size(48.dp) // big touch target
             .clip(CircleShape)
             .clickable(role = Role.Checkbox, onClick = onToggle)
-            .semantics { contentDescription = if (checked) "Done, tap to undo" else "Mark as done" },
+            .semantics { contentDescription = if (checked) "Ticked, tap to untick" else "Tick off" },
         contentAlignment = Alignment.Center,
     ) {
         Box(
             Modifier
-                .size(26.dp)
+                .size(28.dp)
+                .scale(pop.value)
                 .clip(CircleShape)
                 .background(fill)
-                .border(2.dp, color, CircleShape),
+                .border(2.5.dp, color, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            if (checked) {
-                Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(18.dp).scale(scale))
+            androidx.compose.animation.AnimatedVisibility(checked, enter = scaleIn(spring(Spring.DampingRatioMediumBouncy)), exit = scaleOut()) {
+                Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(20.dp))
             }
         }
     }
@@ -99,6 +129,7 @@ fun DueChip(task: Task, now: Long) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TaskCard(
     task: Task,
@@ -107,64 +138,133 @@ fun TaskCard(
     clashes: Boolean,
     onToggle: () -> Unit,
     onClick: () -> Unit,
+    menu: TaskMenuActions,
     modifier: Modifier = Modifier,
 ) {
     val pColor = task.priority.color(isSystemInDarkTheme())
-    val alpha = if (task.done) 0.55f else 1f
+    val alpha by animateFloatAsState(if (task.done) 0.55f else 1f, label = "alpha")
+    val haptic = LocalHapticFeedback.current
+    var menuOpen by remember { mutableStateOf(false) }
     Surface(
-        onClick = onClick,
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 0.dp,
+        color = if (task.done) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surface,
         shadowElevation = if (task.done) 0.dp else 1.dp,
         modifier = modifier.fillMaxWidth(),
     ) {
-        Row(Modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(5.dp).fillMaxHeight().background(pColor.copy(alpha = alpha)))
-            CheckCircle(task.done, pColor, onToggle, Modifier.padding(start = 4.dp))
-            Column(Modifier.weight(1f).padding(vertical = 12.dp).padding(end = 14.dp)) {
-                Text(
-                    task.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    textDecoration = if (task.done) TextDecoration.LineThrough else null,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
-                )
-                if (task.notes.isNotBlank()) {
+        Box {
+            Row(
+                Modifier
+                    .height(IntrinsicSize.Min)
+                    .combinedClickable(
+                        onClick = onClick,
+                        onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); menuOpen = true },
+                        onClickLabel = "Edit",
+                        onLongClickLabel = "More options",
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.width(5.dp).fillMaxHeight().background(pColor.copy(alpha = alpha)))
+                CheckCircle(task.done, pColor, onToggle, Modifier.padding(start = 2.dp))
+                SymbolBubble(IconGuess.iconFor(task), faded = task.done)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
                     Text(
-                        task.notes, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        task.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        textDecoration = if (task.done) TextDecoration.LineThrough else null,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
-                }
-                if (task.dueAt != null || listName != null || clashes) {
-                    Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (!task.done) DueChip(task, now)
-                        if (clashes && !task.done) {
-                            Icon(Icons.Rounded.Warning, "Clashes with another task", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
-                        }
-                        if (listName != null) {
-                            Text(listName, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    if (task.notes.isNotBlank()) {
+                        Text(
+                            task.notes, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (task.done) {
+                        Text("Ticked off ✓", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(top = 2.dp))
+                    } else if (task.dueAt != null || listName != null || clashes) {
+                        Spacer(Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            DueChip(task, now)
+                            if (clashes) {
+                                Icon(Icons.Rounded.Warning, "Clashes with another task", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                            }
+                            if (listName != null) {
+                                Text(listName, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                            }
                         }
                     }
                 }
+                IconButton(onClick = onClick) {
+                    Icon(Icons.Rounded.Edit, "Edit ${task.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), modifier = Modifier.size(20.dp))
+                }
             }
+            TaskMenu(task, menuOpen, onDismiss = { menuOpen = false }, actions = menu, onEdit = onClick, onToggle = onToggle)
         }
     }
 }
 
+/** What the press-and-hold menu can do. */
+class TaskMenuActions(
+    val setPriority: (Task, Priority) -> Unit,
+    val snooze: (Task) -> Unit,
+    val addToCalendar: (Task) -> Unit,
+    val delete: (Task) -> Unit,
+)
+
 @Composable
-fun SectionHeader(priority: Priority, count: Int, modifier: Modifier = Modifier) {
+private fun TaskMenu(task: Task, open: Boolean, onDismiss: () -> Unit, actions: TaskMenuActions, onEdit: () -> Unit, onToggle: () -> Unit) {
+    val dark = isSystemInDarkTheme()
+    DropdownMenu(expanded = open, onDismissRequest = onDismiss, shape = MaterialTheme.shapes.medium) {
+        DropdownMenuItem(text = { Text("Edit") }, leadingIcon = { Icon(Icons.Rounded.Edit, null) }, onClick = { onDismiss(); onEdit() })
+        DropdownMenuItem(
+            text = { Text(if (task.done) "Untick" else "Tick off") },
+            leadingIcon = { Icon(if (task.done) Icons.Rounded.Undo else Icons.Rounded.Check, null) },
+            onClick = { onDismiss(); onToggle() },
+        )
+        HorizontalDivider()
+        Priority.entries.forEach { p ->
+            DropdownMenuItem(
+                text = { Text(p.label, fontWeight = if (p == task.priority) FontWeight.Bold else null) },
+                leadingIcon = { Box(Modifier.size(14.dp).clip(CircleShape).background(p.color(dark))) },
+                trailingIcon = { if (p == task.priority) Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) },
+                onClick = { onDismiss(); actions.setPriority(task, p) },
+            )
+        }
+        HorizontalDivider()
+        if (!task.done) {
+            DropdownMenuItem(text = { Text("Remind me in 1 hour") }, leadingIcon = { Icon(Icons.Rounded.Snooze, null) }, onClick = { onDismiss(); actions.snooze(task) })
+        }
+        DropdownMenuItem(text = { Text("Save to calendar") }, leadingIcon = { Icon(Icons.Rounded.Event, null) }, onClick = { onDismiss(); actions.addToCalendar(task) })
+        DropdownMenuItem(
+            text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+            leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.error) },
+            onClick = { onDismiss(); actions.delete(task) },
+        )
+    }
+}
+
+@Composable
+fun SectionHeader(priority: Priority, done: Int, total: Int, modifier: Modifier = Modifier) {
     val c = priority.color(isSystemInDarkTheme())
-    Row(modifier.padding(top = 18.dp, bottom = 8.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(10.dp).clip(CircleShape).background(c))
-        Spacer(Modifier.width(8.dp))
-        Text(priority.label.uppercase(), style = SectionLabel, color = c)
-        Spacer(Modifier.width(8.dp))
-        Text("$count", style = SectionLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(8.dp))
-        Text(priority.blurb, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val progress by animateFloatAsState(if (total == 0) 0f else done.toFloat() / total, label = "sec")
+    Column(modifier.padding(top = 18.dp, bottom = 6.dp, start = 4.dp, end = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(10.dp).clip(CircleShape).background(c))
+            Spacer(Modifier.width(8.dp))
+            Text(priority.label.uppercase(), style = SectionLabel, color = c)
+            Spacer(Modifier.width(8.dp))
+            Text(priority.blurb, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            Text("$done/$total", style = SectionLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        LinearProgressIndicator(
+            progress = { progress },
+            color = c, trackColor = c.copy(alpha = 0.15f), strokeCap = StrokeCap.Round,
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(4.dp),
+            drawStopIndicator = {},
+        )
     }
 }
 
@@ -189,7 +289,7 @@ fun HeroCard(title: String, left: Int, doneToday: Int, now: Long) {
                     when {
                         total == 0 -> "Nothing here yet - tap + to add something"
                         left == 0 -> "All done. Nice work! 🎉"
-                        else -> "$left to do · $doneToday done today"
+                        else -> "$left to do · $doneToday ticked off"
                     },
                     color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodyMedium,
                 )
@@ -279,7 +379,7 @@ fun AttentionCard(
             ) {
                 Column(Modifier.fillMaxWidth().padding(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(8.dp).clip(CircleShape).background(item.task.priority.color(isSystemInDarkTheme())))
+                        SymbolBubble(IconGuess.iconFor(item.task), size = 28.dp)
                         Spacer(Modifier.width(8.dp))
                         Text(item.task.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -290,9 +390,9 @@ fun AttentionCard(
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (item.reason == AttentionReason.OVERDUE) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 16.dp, top = 2.dp),
+                        modifier = Modifier.padding(start = 36.dp, top = 2.dp),
                     )
-                    Row(Modifier.padding(start = 8.dp, top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(Modifier.padding(start = 28.dp, top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         TextButton(onClick = { onDone(item.task) }) {
                             Icon(Icons.Rounded.Check, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Done")
                         }
@@ -354,34 +454,121 @@ private fun ClashLine(t: Task, onOpen: (Task) -> Unit) {
 fun ListPill(
     name: String,
     color: Color,
+    icon: ImageVector,
     selected: Boolean,
-    isMain: Boolean,
     count: Int,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
 ) {
     val bg by animateColorAsState(if (selected) color else MaterialTheme.colorScheme.surface, label = "pill")
     val fg = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
+    val scale by animateFloatAsState(if (selected) 1.05f else 1f, spring(Spring.DampingRatioMediumBouncy), label = "pillScale")
+    val haptic = LocalHapticFeedback.current
     Row(
         Modifier
+            .scale(scale)
             .clip(CircleShape)
             .background(bg)
             .border(1.dp, if (selected) Color.Transparent else MaterialTheme.colorScheme.outlineVariant, CircleShape)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick?.let { lc -> { haptic.performHapticFeedback(HapticFeedbackType.LongPress); lc() } })
             .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (isMain) {
-            Icon(Icons.Rounded.Star, "Main list", tint = if (selected) Color.White else color, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
-        } else {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(if (selected) Color.White else color))
-            Spacer(Modifier.width(6.dp))
-        }
+        Icon(icon, null, tint = if (selected) Color.White else color, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
         Text(name, color = fg, style = MaterialTheme.typography.labelLarge, maxLines = 1)
         if (count > 0) {
             Spacer(Modifier.width(6.dp))
-            Text("$count", color = fg.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium)
+            Box(
+                Modifier.clip(CircleShape).background(if (selected) Color.White.copy(alpha = 0.25f) else color.copy(alpha = 0.15f)).padding(horizontal = 7.dp, vertical = 1.dp),
+            ) { Text("$count", color = if (selected) Color.White else color, style = MaterialTheme.typography.labelMedium) }
+        }
+    }
+}
+
+/** Shown when everything in the list is ticked, just before the ticked tasks clear away. */
+@Composable
+fun CelebrationCard(count: Int) {
+    val bounce = remember { Animatable(0.6f) }
+    LaunchedEffect(Unit) { bounce.animateTo(1f, spring(Spring.DampingRatioHighBouncy, Spring.StiffnessLow)) }
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth().scale(bounce.value)) {
+        Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("🎉", style = MaterialTheme.typography.displaySmall)
+            Text("All done!", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+            Text(
+                "You ticked off all $count. Clearing them away…",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+        }
+    }
+}
+
+/** A short burst of falling confetti over the whole screen. */
+@Composable
+fun Confetti(modifier: Modifier = Modifier) {
+    val pieces = remember {
+        val r = java.util.Random()
+        val colors = listOf(0xFF4F46E5, 0xFFDB2777, 0xFFF59E0B, 0xFF16A34A, 0xFF0EA5A4, 0xFF7C3AED, 0xFFE5484D)
+        List(90) {
+            ConfettiPiece(
+                x = r.nextFloat(), delay = r.nextFloat() * 0.35f, speed = 0.7f + r.nextFloat() * 0.6f,
+                drift = (r.nextFloat() - 0.5f) * 0.3f, spin = (r.nextFloat() - 0.5f) * 1440f,
+                size = 6f + r.nextFloat() * 8f, color = Color(colors[it % colors.size]),
+            )
+        }
+    }
+    val t = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { t.animateTo(1f, tween(2600, easing = LinearEasing)) }
+    Canvas(modifier) {
+        pieces.forEach { p ->
+            val local = ((t.value - p.delay) / (1f - p.delay)).coerceIn(0f, 1f)
+            if (local <= 0f || local >= 1f) return@forEach
+            val y = -20f + local * p.speed * (size.height + 40f)
+            val x = (p.x + p.drift * local) * size.width
+            rotate(p.spin * local, pivot = Offset(x, y)) {
+                drawRect(p.color.copy(alpha = 1f - local * 0.6f), topLeft = Offset(x, y), size = Size(p.size, p.size * 0.6f))
+            }
+        }
+    }
+}
+
+private class ConfettiPiece(val x: Float, val delay: Float, val speed: Float, val drift: Float, val spin: Float, val size: Float, val color: Color)
+
+/** Type a task and press enter. The symbol updates as you type. */
+@Composable
+fun QuickAddBar(onAdd: (String) -> Unit, onMore: (String) -> Unit) {
+    var text by rememberSaveable { mutableStateOf("") }
+    val focus = LocalFocusManager.current
+    fun add() {
+        if (text.isNotBlank()) { onAdd(text.trim()); text = "" }
+    }
+    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface, shadowElevation = 1.dp) {
+        Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (text.isBlank()) {
+                Box(Modifier.size(38.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Add, null, tint = MaterialTheme.colorScheme.primary)
+                }
+            } else {
+                SymbolBubble(IconGuess.guess(text))
+            }
+            TextField(
+                value = text, onValueChange = { text = it },
+                placeholder = { Text("Quick add… e.g. Buy milk") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { add(); if (text.isBlank()) focus.clearFocus() }),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                ),
+                modifier = Modifier.weight(1f),
+            )
+            AnimatedVisibility(text.isNotBlank()) {
+                Row {
+                    IconButton(onClick = { onMore(text.trim()); text = "" }) { Icon(Icons.Rounded.Tune, "More options") }
+                    FilledIconButton(onClick = ::add) { Icon(Icons.AutoMirrored.Rounded.Send, "Add") }
+                }
+            }
         }
     }
 }

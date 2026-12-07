@@ -17,6 +17,8 @@ data class TaskList(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
     val colorIndex: Int = 0,
+    /** Symbol key, see [com.tickit.app.logic.IconGuess]. */
+    val icon: String? = null,
     val updatedAt: Long = System.currentTimeMillis(),
     val deleted: Boolean = false,
 )
@@ -41,13 +43,17 @@ data class Task(
     /** Last time the user looked at / confirmed this task is still live. */
     val lastCheckedAt: Long = System.currentTimeMillis(),
     val snoozedUntil: Long? = null,
+    /** Symbol key (car, shop, house...). null = pick one from the title. */
+    val icon: String? = null,
+    /** Ticked tasks are cleared away (archived) once everything in the list is ticked. */
+    val archived: Boolean = false,
     /** Tombstone, kept so deletions sync to the other phone. */
     val deleted: Boolean = false,
 ) {
     val remindAt: Long?
         get() = if (dueAt != null && remindBeforeMinutes != null) dueAt - remindBeforeMinutes * 60_000L else null
 
-    val isActive: Boolean get() = !done && !deleted
+    val isActive: Boolean get() = !done && !deleted && !archived
 
     val endAt: Long? get() = dueAt?.let { it + durationMinutes * 60_000L }
 }
@@ -60,6 +66,7 @@ data class TodoData(
 ) {
     val visibleLists: List<TaskList> get() = lists.filterNot { it.deleted }
     val liveTasks: List<Task> get() = tasks.filterNot { it.deleted }
+    val currentTasks: List<Task> get() = tasks.filterNot { it.deleted || it.archived }
 
     companion object {
         /** Fixed id so the default list lines up on both phones when syncing. */

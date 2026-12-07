@@ -10,14 +10,9 @@ import java.io.File
 /** Stores everything as one small JSON file on the phone. Works fully offline. */
 class TodoRepository(context: Context) {
     private val file = File(context.filesDir, "tickit.json")
-    private val prefs = context.getSharedPreferences("tickit_prefs", Context.MODE_PRIVATE)
 
     private val _data = MutableStateFlow(load())
     val data: StateFlow<TodoData> = _data.asStateFlow()
-
-    private val _mainListId = MutableStateFlow(prefs.getString(KEY_MAIN, TodoData.MAIN_LIST_ID)!!)
-    /** Which list is pinned at the top. Local to this phone. */
-    val mainListId: StateFlow<String> = _mainListId.asStateFlow()
 
     /** Called after every change, e.g. to reschedule reminders. */
     var onChanged: ((TodoData) -> Unit)? = null
@@ -51,7 +46,7 @@ class TodoRepository(context: Context) {
     }
 
     fun setDone(id: String, done: Boolean) = editTask(id) {
-        it.copy(done = done, doneAt = if (done) now() else null, lastCheckedAt = now())
+        it.copy(done = done, doneAt = if (done) now() else null, lastCheckedAt = now(), archived = if (done) it.archived else false)
     }
 
     fun markChecked(id: String) = editTask(id) { it.copy(lastCheckedAt = now(), snoozedUntil = null) }
@@ -70,6 +65,19 @@ class TodoRepository(context: Context) {
 
     fun restoreTask(id: String) = editTask(id) { it.copy(deleted = false) }
 
+    /** Clear ticked tasks away once a whole list is done. */
+    fun archive(ids: Collection<String>) = setArchived(ids, true)
+
+    fun unarchive(ids: Collection<String>) = setArchived(ids, false)
+
+    private fun setArchived(ids: Collection<String>, value: Boolean) = update { d ->
+        val t = now()
+        d.copy(tasks = d.tasks.map { if (it.id in ids) it.copy(archived = value, updatedAt = t) else it })
+    }
+
+    /** Bring a cleared task back as not done. */
+    fun restore(id: String) = editTask(id) { it.copy(archived = false, done = false, doneAt = null, lastCheckedAt = now()) }
+
     fun upsertList(list: TaskList) = update { d ->
         d.copy(lists = d.lists.filterNot { it.id == list.id } + list.copy(updatedAt = now()))
     }
@@ -83,12 +91,6 @@ class TodoRepository(context: Context) {
                 tasks = d.tasks.map { if (it.listId == id) it.copy(deleted = true, updatedAt = t) else it },
             )
         }
-        if (_mainListId.value == id) setMainList(TodoData.MAIN_LIST_ID)
-    }
-
-    fun setMainList(id: String) {
-        prefs.edit().putString(KEY_MAIN, id).apply()
-        _mainListId.value = id
     }
 
     fun mergeIn(other: TodoData): MergeSummary {
@@ -111,7 +113,6 @@ class TodoRepository(context: Context) {
     private fun now() = System.currentTimeMillis()
 
     companion object {
-        private const val KEY_MAIN = "main_list_id"
         val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     }
 }

@@ -15,7 +15,7 @@ class TodoViewModel(app: Application) : AndroidViewModel(app) {
     val repo = (app as TodoApp).repo
     val sync = NearbySync(app, repo)
 
-    /** null = show the main list. "*all*" = every list. */
+    /** null = "All". Otherwise the id of the list being shown. */
     val selectedListId = MutableStateFlow<String?>(null)
 
     /** Ticks every 30 s so "due in 5m" / overdue labels stay fresh. */
@@ -28,9 +28,5 @@ class TodoViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         sync.reset()
-    }
-
-    companion object {
-        const val ALL = "*all*"
     }
 }

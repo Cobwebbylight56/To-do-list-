@@ -14,12 +14,16 @@ import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tickit.app.data.TodoData
 import com.tickit.app.ui.theme.TickitTheme
 
 class MainActivity : ComponentActivity() {
@@ -38,21 +42,56 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(Unit) {
                     if (Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
-                var showSync by rememberSaveable { mutableStateOf(false) }
-                BackHandler(enabled = showSync) { showSync = false }
+                val data by vm.repo.data.collectAsStateWithLifecycle()
+
+                // Which page is showing: "home", "sync" or "edit".
+                var screen by rememberSaveable { mutableStateOf("home") }
+                var editId by rememberSaveable { mutableStateOf<String?>(null) }
+                var newTitle by rememberSaveable { mutableStateOf("") }
+                var newListId by rememberSaveable { mutableStateOf(TodoData.MAIN_LIST_ID) }
+
+                // Tapping a notification opens that task.
+                val pending = openTaskId.value
+                LaunchedEffect(pending) {
+                    if (pending != null && vm.repo.task(pending) != null) {
+                        vm.repo.markChecked(pending)
+                        editId = pending; screen = "edit"
+                    }
+                    openTaskId.value = null
+                }
+
+                BackHandler(enabled = screen == "sync") { screen = "home" }
                 AnimatedContent(
-                    targetState = showSync,
-                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    targetState = screen,
+                    transitionSpec = {
+                        if (targetState == "home") {
+                            (slideInHorizontally { -it / 4 } + fadeIn()) togetherWith (slideOutHorizontally { it / 3 } + fadeOut())
+                        } else {
+                            (slideInHorizontally { it / 3 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 4 } + fadeOut())
+                        }
+                    },
                     label = "screen",
-                ) { sync ->
-                    if (sync) {
-                        SyncScreen(vm, onBack = { showSync = false })
-                    } else {
-                        HomeScreen(
+                ) { s ->
+                    when (s) {
+                        "sync" -> SyncScreen(vm, onBack = { screen = "home" })
+                        "edit" -> {
+                            val existing = editId?.let { id -> data.tasks.firstOrNull { it.id == id } }
+                            TaskEditorScreen(
+                                existing = existing,
+                                initialTitle = newTitle,
+                                lists = data.visibleLists.filter { it.id != TodoData.MAIN_LIST_ID },
+                                defaultListId = newListId,
+                                allTasks = data.currentTasks,
+                                onClose = { screen = "home" },
+                                onSave = { vm.repo.upsertTask(it); screen = "home" },
+                                onDelete = { vm.repo.deleteTask(it.id); screen = "home" },
+                            )
+                        }
+                        else -> HomeScreen(
                             vm = vm,
-                            openTaskId = openTaskId.value,
-                            onOpenedTask = { openTaskId.value = null },
-                            onOpenSync = { showSync = true },
+                            onEdit = { t -> editId = t.id; newTitle = ""; screen = "edit" },
+                            onNew = { title, listId -> editId = null; newTitle = title; newListId = listId; screen = "edit" },
+                            onOpenSync = { screen = "sync" },
                         )
                     }
                 }
