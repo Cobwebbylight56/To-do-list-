@@ -33,7 +33,7 @@ class LogicTest {
     @Test fun backToBackDoesNotClash() {
         val a = task("a", hour, dur = 30, remind = 30)
         val b = task("b", hour + 30 * min, dur = 30, remind = 0)
-        // b's reminder is at a's start... a's reminder fires 30 min earlier, so 30 min apart: no clash
+        // Slots touch but do not overlap, and the reminders are an hour apart.
         assertFalse(Clashes.overlaps(a, b))
     }
 

@@ -78,6 +78,8 @@ class NearbySync(context: Context, private val repo: TodoRepository) {
 
     fun accept(endpointId: String) {
         client.acceptConnection(endpointId, payloads)
+            .addOnFailureListener { fail("Couldn't accept: ${it.message}") }
+        _state.value = SyncState.Syncing(peerName)
     }
 
     fun reject(endpointId: String) {

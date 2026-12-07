@@ -138,7 +138,7 @@ fun SyncScreen(vm: TodoViewModel, onBack: () -> Unit) {
                     )
                     StatusCard("Confirm the code", "Tap Accept on both phones.", busy = true, onCancel = { vm.sync.reset() })
                 }
-                is SyncState.Syncing -> StatusCard("Syncing with ${s.name}…", "Keep both phones close together.", busy = true, onCancel = null)
+                is SyncState.Syncing -> StatusCard("Syncing with ${s.name}…", "Keep both phones close. If it sits here, tap Accept on the other phone too.", busy = true, onCancel = { vm.sync.reset() })
                 is SyncState.Done -> ResultCard(
                     Icons.Rounded.CheckCircle, MaterialTheme.colorScheme.secondary,
                     "Synced with ${s.name}",

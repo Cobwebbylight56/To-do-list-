@@ -285,7 +285,7 @@ fun AttentionCard(
                     }
                     Text(
                         when (item.reason) {
-                            AttentionReason.NOT_CHECKED -> "Not checked on since ${Format.relative(item.task.lastCheckedAt, now).removeSuffix(" ago")} ago"
+                            AttentionReason.NOT_CHECKED -> "Not checked on for ${Format.relative(item.task.lastCheckedAt, now).removeSuffix(" ago")}"
                             else -> item.reason.label + (item.task.dueAt?.let { " · ${Format.whenLabel(it, now)}" } ?: "")
                         },
                         style = MaterialTheme.typography.bodySmall,

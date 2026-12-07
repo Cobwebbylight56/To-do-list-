@@ -22,7 +22,7 @@ object Merge {
             val existing = out[id(item)]
             if (existing == null || stamp(item) > stamp(existing) ||
                 // Tie-break deterministically so both phones end up identical.
-                (stamp(item) == stamp(existing) && item.hashCode() > existing.hashCode())
+                (stamp(item) == stamp(existing) && item.toString() > existing.toString())
             ) {
                 out[id(item)] = item
             }

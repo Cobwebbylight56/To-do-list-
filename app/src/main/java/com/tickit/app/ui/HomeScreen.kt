@@ -63,7 +63,9 @@ fun HomeScreen(
         val main = visible.firstOrNull { it.id == mainId } ?: visible.firstOrNull()
         listOfNotNull(main) + visible.filter { it.id != main?.id }
     }
-    val currentId = selected ?: lists.firstOrNull()?.id ?: TodoData.MAIN_LIST_ID
+    // Fall back to the main list if the chosen one was deleted (e.g. on the other phone).
+    val currentId = selected?.takeIf { s -> s == TodoViewModel.ALL || lists.any { it.id == s } }
+        ?: lists.firstOrNull()?.id ?: TodoData.MAIN_LIST_ID
     val showingAll = currentId == TodoViewModel.ALL
     val currentList = lists.firstOrNull { it.id == currentId }
     val listNames = remember(lists) { lists.associate { it.id to it.name } }
