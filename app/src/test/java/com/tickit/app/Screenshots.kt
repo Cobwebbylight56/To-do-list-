@@ -17,6 +17,7 @@ import com.tickit.app.ui.TaskEditorScreen
 import com.tickit.app.ui.TodoViewModel
 import com.tickit.app.ui.theme.TickitTheme
 import com.tickit.app.ui.theme.AppTheme
+import com.tickit.app.ui.theme.DarkStyle
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
@@ -62,9 +63,30 @@ class Screenshots {
         return TodoViewModel(Application(), repo).apply { homeIntroPlayed = true }
     }
 
-    private fun shot(name: String, dark: Boolean = false, theme: AppTheme = AppTheme.TANGERINE, content: @Composable () -> Unit) {
+    private fun shot(name: String, dark: Boolean = false, theme: AppTheme = AppTheme.TANGERINE, style: DarkStyle = DarkStyle.CHARCOAL, content: @Composable () -> Unit) {
         if (dark) paparazzi.unsafeUpdateConfig(DeviceConfig.PIXEL_6.copy(softButtons = false, nightMode = NightMode.NIGHT))
-        paparazzi.snapshot(name) { TickitTheme(theme) { content() } }
+        paparazzi.snapshot(name) { TickitTheme(theme, style) { content() } }
+    }
+
+    @Test fun darkMidnight() {
+        val vm = sampleVm()
+        shot("dark_midnight", dark = true, style = DarkStyle.MIDNIGHT) { HomeScreen(vm, {}, {}, { _, _, _ -> }, {}) }
+    }
+
+    @Test fun darkBlack() {
+        val vm = sampleVm()
+        shot("dark_black", dark = true, style = DarkStyle.BLACK) { HomeScreen(vm, {}, {}, { _, _, _ -> }, {}) }
+    }
+
+    @Test fun darkCharcoalList() {
+        val vm = sampleVm()
+        vm.selectedView.value = TodoViewModel.ALL
+        shot("dark_charcoal_list", dark = true) { ListScreen(vm, {}, {}, { _, _, _ -> }) }
+    }
+
+    @Test fun darkLagoonMidnight() {
+        val vm = sampleVm()
+        shot("dark_lagoon_midnight", dark = true, theme = AppTheme.LAGOON, style = DarkStyle.MIDNIGHT) { HomeScreen(vm, {}, {}, { _, _, _ -> }, {}) }
     }
 
     @Test fun home() {

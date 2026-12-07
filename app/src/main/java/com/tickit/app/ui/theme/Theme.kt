@@ -45,66 +45,104 @@ private fun light(p: Long, pc: Long, onPc: Long, s: Long, sc: Long, onSc: Long, 
         error = c(0xDC2626), errorContainer = c(0xFEE2E2), onErrorContainer = c(0x7F1D1D),
     )
 
-private fun dark(p: Long, onP: Long, pc: Long, onPc: Long, s: Long, sc: Long, onSc: Long, t: Long, bg: Long, surf: Long, sv: Long, onSv: Long, sCont: Long, outV: Long) =
-    darkColorScheme(
-        primary = c(p), onPrimary = c(onP), primaryContainer = c(pc), onPrimaryContainer = c(onPc),
-        secondary = c(s), secondaryContainer = c(sc), onSecondaryContainer = c(onSc), tertiary = c(t),
-        background = c(bg), onBackground = c(0xEDEDF3), surface = c(surf), onSurface = c(0xEDEDF3),
-        surfaceVariant = c(sv), onSurfaceVariant = c(onSv),
-        surfaceContainerLowest = c(bg), surfaceContainerLow = c(surf), surfaceContainer = c(sCont),
-        surfaceContainerHigh = c(sv), surfaceContainerHighest = c(sv),
-        outline = c(onSv).copy(alpha = 0.5f), outlineVariant = c(outV),
-        error = c(0xF87171), errorContainer = c(0x450A0A), onErrorContainer = c(0xFECACA),
-    )
+/** The background style used in dark mode (designed by the UI Designer agent). */
+enum class DarkStyle(val label: String, val blurb: String, val bg: Long, val surf: Long, val sCont: Long, val sv: Long, val onSv: Long, val outV: Long, val ink: Long) {
+    CHARCOAL("Charcoal", "Clean neutral grey", 0x121212, 0x1E1E1E, 0x242424, 0x2C2C2C, 0xB3B3B3, 0x3A3A3A, 0xEDEDED),
+    MIDNIGHT("Midnight", "Deep navy, glowing colours", 0x0B1020, 0x141B2D, 0x19223A, 0x222C45, 0xA9B4CC, 0x2F3A55, 0xE8ECF6),
+    BLACK("Black", "True black, saves battery on OLED", 0x000000, 0x121212, 0x161616, 0x1F1F1F, 0xB0B0B0, 0x2A2A2A, 0xF2F2F2),
+}
+
+/** A theme's colours in one dark style: p, onP, pc, onPc, s, sc, onSc, t, then 3 hero stops. */
+private class DarkAccents(vararg val v: Long)
+
+private fun darkScheme(st: DarkStyle, a: DarkAccents) = darkColorScheme(
+    primary = c(a.v[0]), onPrimary = c(a.v[1]), primaryContainer = c(a.v[2]), onPrimaryContainer = c(a.v[3]),
+    secondary = c(a.v[4]), secondaryContainer = c(a.v[5]), onSecondaryContainer = c(a.v[6]), tertiary = c(a.v[7]),
+    background = c(st.bg), onBackground = c(st.ink), surface = c(st.surf), onSurface = c(st.ink),
+    surfaceVariant = c(st.sv), onSurfaceVariant = c(st.onSv),
+    surfaceContainerLowest = c(st.bg), surfaceContainerLow = c(st.surf), surfaceContainer = c(st.sCont),
+    surfaceContainerHigh = c(st.sv), surfaceContainerHighest = c(st.sv),
+    outline = c(st.onSv).copy(alpha = 0.5f), outlineVariant = c(st.outV),
+    error = c(0xF87171), errorContainer = c(0x450A0A), onErrorContainer = c(0xFECACA),
+)
 
 enum class AppTheme(
     val label: String,
     val emoji: String,
     val light: ColorScheme,
-    val dark: ColorScheme,
     val heroLight: List<Color>,
-    val heroDark: List<Color>,
+    private val charcoal: DarkAccents,
+    private val midnight: DarkAccents,
+    private val black: DarkAccents,
 ) {
     TANGERINE(
         "Tangerine", "🍊",
         light(0xC2410C, 0xFFE3D3, 0x4A1803, 0x0F766E, 0xCCF3EC, 0x04302B, 0xBE185D, 0xFFF8F4, 0xF6ECE6, 0x6B5A51, 0xFBF1EB, 0xEEDFD6),
-        dark(0xFFB38A, 0x4A1803, 0x7A2E0E, 0xFFE3D3, 0x5ED6C6, 0x134E48, 0xCCF3EC, 0xFF8FBE, 0x17120F, 0x211A16, 0x2E2520, 0xC4B3A9, 0x271F1B, 0x3D322C),
-        listOf(c(0xC2410C), c(0xE03131), c(0xC2255C)), listOf(c(0xB8400C), c(0xC42A2A), c(0xA61E4D)),
+        listOf(c(0xC2410C), c(0xE03131), c(0xC2255C)),
+        DarkAccents(0xFF9E5E, 0x3D1600, 0x6B2A08, 0xFFDCC8, 0x4FD1C1, 0x0F4A44, 0xC6F5EE, 0xFF85B3, 0xC2410C, 0xD9381E, 0xB8264F),
+        DarkAccents(0xFFA36B, 0x3D1600, 0x5C2810, 0xFFDCC8, 0x5EEAD4, 0x0E3F45, 0xCCFBF1, 0xFF8FC7, 0xC2410C, 0xB91C1C, 0x9D174D),
+        DarkAccents(0xFF8A3D, 0x2B0E00, 0x4D1D05, 0xFFD5BD, 0x2DD4BF, 0x083A35, 0xB8F5EC, 0xFF6FA8, 0xC2410C, 0xB91C1C, 0xA21447),
     ),
     LAGOON(
         "Lagoon", "🏝️",
         light(0x0F766E, 0xC8F1EA, 0x00332E, 0xA16207, 0xFCEFC7, 0x3D2A02, 0x0369A1, 0xF3FAF9, 0xE3F0EE, 0x4F6461, 0xEAF5F3, 0xD5E6E3),
-        dark(0x5ED6C6, 0x00332E, 0x0F4F49, 0xC8F1EA, 0xF5C451, 0x4A3A0A, 0xFCEFC7, 0x7CC4F0, 0x0E1514, 0x151E1D, 0x22302E, 0xA7BDB9, 0x1A2524, 0x2C3B39),
-        listOf(c(0x0E7490), c(0x0F766E), c(0x15803D)), listOf(c(0x0B5F75), c(0x0D6159), c(0x146C35)),
+        listOf(c(0x0E7490), c(0x0F766E), c(0x15803D)),
+        DarkAccents(0x4FD8C6, 0x00332E, 0x0D4A44, 0xC2F5EC, 0xF7C548, 0x4A3A08, 0xFCEFC7, 0x7CC8F5, 0x0E7490, 0x0F766E, 0x15803D),
+        DarkAccents(0x5EEAD4, 0x00302A, 0x0B3F3B, 0xCCFBF1, 0xFCD34D, 0x453508, 0xFEF3C7, 0x7DD3FC, 0x0C5E78, 0x0D6B63, 0x116B34),
+        DarkAccents(0x2EE6CC, 0x002B26, 0x053832, 0xBFF8EE, 0xFFC933, 0x3D2E00, 0xFFF0C2, 0x5CC8FF, 0x0E7490, 0x0F766E, 0x15803D),
     ),
     MEADOW(
         "Meadow", "🌿",
         light(0x2E7D32, 0xD5F0CF, 0x0D2E10, 0xB45309, 0xFDE8C8, 0x3F1D02, 0x0F766E, 0xF6FAF2, 0xE8EFE2, 0x56634F, 0xEEF4E8, 0xDCE5D4),
-        dark(0x8FD88A, 0x0D2E10, 0x1F5323, 0xD5F0CF, 0xF7B267, 0x5A3410, 0xFDE8C8, 0x6ED3C4, 0x10140E, 0x181E16, 0x252D22, 0xB2BFAB, 0x1D241B, 0x313B2D),
-        listOf(c(0x4D7C0F), c(0x2E7D32), c(0x0F766E)), listOf(c(0x3F6A0C), c(0x24652A), c(0x0D5F59)),
+        listOf(c(0x4D7C0F), c(0x2E7D32), c(0x0F766E)),
+        DarkAccents(0x8BDB84, 0x0B2E0E, 0x1E4F22, 0xD3F2CD, 0xF8B26A, 0x573210, 0xFDE6C6, 0x6ED6C6, 0x4D7C0F, 0x2E7D32, 0x0F766E),
+        DarkAccents(0x86EFAC, 0x052E16, 0x14532D, 0xDCFCE7, 0xFDBA74, 0x5A300C, 0xFFEDD5, 0x5EEAD4, 0x3F6A0C, 0x1F6B2A, 0x0D5F59),
+        DarkAccents(0x6EE77A, 0x03290A, 0x0F3F16, 0xCDF8D0, 0xFFAA4D, 0x4A2700, 0xFFE5C2, 0x3DE0CB, 0x3F7A0C, 0x1F7A2E, 0x0B6F66),
     ),
     BERRY(
         "Berry", "🍓",
         light(0xBE185D, 0xFFD9E6, 0x3F0420, 0x0E7490, 0xCDEFF7, 0x022F3B, 0xC2410C, 0xFFF7F9, 0xF5E6EC, 0x6A5560, 0xFBEEF2, 0xEDDAE2),
-        dark(0xFF8DB8, 0x4A0526, 0x7D1240, 0xFFD9E6, 0x67D3EC, 0x0F4A5A, 0xCDEFF7, 0xFFB38A, 0x171013, 0x21171B, 0x302228, 0xC9B1BB, 0x281D21, 0x3E2D34),
-        listOf(c(0xE03131), c(0xC2255C), c(0xA61E4D)), listOf(c(0xB82626), c(0xA01F4C), c(0x85183E)),
+        listOf(c(0xE03131), c(0xC2255C), c(0xA61E4D)),
+        DarkAccents(0xFF8AB8, 0x4A0526, 0x6E1238, 0xFFD9E6, 0x66D4EC, 0x0F4859, 0xCDEFF7, 0xFFB38A, 0xD12B2B, 0xBE185D, 0x9D174D),
+        DarkAccents(0xFF94C2, 0x4A0526, 0x5E1035, 0xFFDCEB, 0x67E8F9, 0x0B3F4D, 0xCFFAFE, 0xFDBA8C, 0xB91C47, 0x9D174D, 0x831843),
+        DarkAccents(0xFF5C9D, 0x3D001A, 0x52082A, 0xFFD1E3, 0x3DD8F5, 0x033B47, 0xC2F4FC, 0xFF9E66, 0xD11F4D, 0xBE185D, 0x9D174D),
     ),
     SKY(
         "Sky", "☁️",
         light(0x0277BD, 0xD3EBFA, 0x002B45, 0xC2410C, 0xFFE3D3, 0x4A1803, 0x0F766E, 0xF4F9FD, 0xE4EEF5, 0x4F606C, 0xEBF3F9, 0xD6E3EC),
-        dark(0x7CC4F5, 0x002B45, 0x0B4D78, 0xD3EBFA, 0xFFB38A, 0x7A2E0E, 0xFFE3D3, 0x5ED6C6, 0x0E1317, 0x151C22, 0x222C34, 0xA8B8C4, 0x1A232A, 0x2B3741),
-        listOf(c(0x0E7490), c(0x0277BD), c(0x1565C0)), listOf(c(0x0B5F80), c(0x025F96), c(0x0F4F99)),
-    ),
+        listOf(c(0x0E7490), c(0x0277BD), c(0x1565C0)),
+        DarkAccents(0x7CC6F7, 0x002B45, 0x0B4A73, 0xD3EBFA, 0xFFB38A, 0x6B2A0B, 0xFFE3D3, 0x5ED6C6, 0x0E7490, 0x0277BD, 0x1565C0),
+        DarkAccents(0x7DD3FC, 0x002B45, 0x0B3D63, 0xD7EEFC, 0xFDBA8C, 0x5C280E, 0xFFE4D4, 0x5EEAD4, 0x075985, 0x0369A1, 0x1D4ED8),
+        DarkAccents(0x4DB8FF, 0x00213A, 0x053558, 0xCDE9FF, 0xFF9E66, 0x4D1F05, 0xFFDCC6, 0x2EE6CC, 0x0277BD, 0x0369A1, 0x1D4ED8),
+    );
+
+    private fun accents(st: DarkStyle) = when (st) {
+        DarkStyle.CHARCOAL -> charcoal
+        DarkStyle.MIDNIGHT -> midnight
+        DarkStyle.BLACK -> black
+    }
+
+    fun dark(st: DarkStyle): ColorScheme = darkScheme(st, accents(st))
+
+    fun heroDark(st: DarkStyle): List<Color> = accents(st).v.takeLast(3).map { c(it) }
 }
 
 /** Remembers which theme was picked (on this phone). */
 object ThemeStore {
     private val _theme = MutableStateFlow(AppTheme.TANGERINE)
     val theme: StateFlow<AppTheme> = _theme.asStateFlow()
+    private val _darkStyle = MutableStateFlow(DarkStyle.CHARCOAL)
+    val darkStyle: StateFlow<DarkStyle> = _darkStyle.asStateFlow()
 
     fun load(context: Context) {
-        val name = context.getSharedPreferences("tickit_prefs", Context.MODE_PRIVATE).getString("theme", null)
-        _theme.value = AppTheme.entries.firstOrNull { it.name == name } ?: AppTheme.TANGERINE
+        val prefs = context.getSharedPreferences("tickit_prefs", Context.MODE_PRIVATE)
+        _theme.value = AppTheme.entries.firstOrNull { it.name == prefs.getString("theme", null) } ?: AppTheme.TANGERINE
+        _darkStyle.value = DarkStyle.entries.firstOrNull { it.name == prefs.getString("dark_style", null) } ?: DarkStyle.CHARCOAL
+    }
+
+    fun setDark(context: Context, st: DarkStyle) {
+        context.getSharedPreferences("tickit_prefs", Context.MODE_PRIVATE).edit().putString("dark_style", st.name).apply()
+        _darkStyle.value = st
     }
 
     fun set(context: Context, t: AppTheme) {
@@ -169,7 +207,7 @@ private val AppShapes = Shapes(
 )
 
 @Composable
-fun TickitTheme(theme: AppTheme = AppTheme.TANGERINE, content: @Composable () -> Unit) {
+fun TickitTheme(theme: AppTheme = AppTheme.TANGERINE, darkStyle: DarkStyle = DarkStyle.CHARCOAL, content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
     val context = LocalContext.current
     val inspection = LocalInspectionMode.current
@@ -179,11 +217,11 @@ fun TickitTheme(theme: AppTheme = AppTheme.TANGERINE, content: @Composable () ->
         }.getOrDefault(false)
     }
     CompositionLocalProvider(
-        LocalHeroColors provides if (dark) theme.heroDark else theme.heroLight,
+        LocalHeroColors provides if (dark) theme.heroDark(darkStyle) else theme.heroLight,
         LocalReduceMotion provides reduce,
     ) {
         MaterialTheme(
-            colorScheme = if (dark) theme.dark else theme.light,
+            colorScheme = if (dark) theme.dark(darkStyle) else theme.light,
             typography = AppTypography,
             shapes = AppShapes,
             content = content,

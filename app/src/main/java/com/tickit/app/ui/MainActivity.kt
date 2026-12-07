@@ -41,7 +41,8 @@ class MainActivity : ComponentActivity() {
         openTaskId.value = intent?.getStringExtra(EXTRA_TASK_ID)
         setContent {
             val theme by com.tickit.app.ui.theme.ThemeStore.theme.collectAsStateWithLifecycle()
-            TickitTheme(theme) {
+            val darkStyle by com.tickit.app.ui.theme.ThemeStore.darkStyle.collectAsStateWithLifecycle()
+            TickitTheme(theme, darkStyle) {
                 val askNotifications = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestPermission()
                 ) { }

@@ -387,6 +387,7 @@ private fun NewListBox(modifier: Modifier, onClick: () -> Unit) {
 private fun ThemePicker(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val current by com.tickit.app.ui.theme.ThemeStore.theme.collectAsStateWithLifecycle()
+    val darkStyle by com.tickit.app.ui.theme.ThemeStore.darkStyle.collectAsStateWithLifecycle()
     val dark = androidx.compose.foundation.isSystemInDarkTheme()
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -406,12 +407,12 @@ private fun ThemePicker(onDismiss: () -> Unit) {
                         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 Modifier.size(width = 64.dp, height = 40.dp).clip(MaterialTheme.shapes.small)
-                                    .background(androidx.compose.ui.graphics.Brush.linearGradient(if (dark) t.heroDark else t.heroLight)),
+                                    .background(androidx.compose.ui.graphics.Brush.linearGradient(if (dark) t.heroDark(darkStyle) else t.heroLight)),
                                 contentAlignment = Alignment.Center,
                             ) { Text(t.emoji) }
                             Spacer(Modifier.width(12.dp))
                             Text(t.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                            val scheme = if (dark) t.dark else t.light
+                            val scheme = if (dark) t.dark(darkStyle) else t.light
                             listOf(scheme.primary, scheme.secondary, scheme.tertiary).forEach { c ->
                                 Box(Modifier.padding(start = 4.dp).size(14.dp).clip(CircleShape).background(c))
                             }
@@ -419,6 +420,32 @@ private fun ThemePicker(onDismiss: () -> Unit) {
                         }
                     }
                 }
+                // Dark mode background style
+                Text("DARK MODE", style = SectionLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.tickit.app.ui.theme.DarkStyle.entries.forEach { st ->
+                        val sel = st == darkStyle
+                        val scale by animateFloatAsState(if (sel) 1.05f else 1f, spring(Spring.DampingRatioMediumBouncy), label = "dark")
+                        Surface(
+                            onClick = { com.tickit.app.ui.theme.ThemeStore.setDark(context, st) },
+                            shape = MaterialTheme.shapes.medium,
+                            color = Color(0xFF000000 or st.bg),
+                            modifier = Modifier.weight(1f).scale(scale)
+                                .border(2.dp, if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium),
+                        ) {
+                            Column(Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(
+                                    Modifier.fillMaxWidth().height(22.dp).clip(MaterialTheme.shapes.small)
+                                        .background(Color(0xFF000000 or st.surf)),
+                                    contentAlignment = Alignment.Center,
+                                ) { Box(Modifier.size(10.dp).clip(CircleShape).background(current.dark(st).primary)) }
+                                Spacer(Modifier.height(6.dp))
+                                Text(st.label, color = Color(0xFF000000 or st.ink), style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                }
+                Text("Used when your phone is in dark mode.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
