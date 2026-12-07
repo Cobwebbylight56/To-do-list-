@@ -34,6 +34,16 @@ Or from the command line: `./gradlew assembleDebug`, then install `app/build/out
 
 Install it on **both** phones to sync. Phone-to-phone sync needs Google Play services, which all Samsung Galaxy phones sold with the Play Store have.
 
+### Versions
+Each build sent out gets a new number (`versionCode` and `versionName` in `app/build.gradle.kts`).
+You can see which one is installed at the bottom of the Sync page (⇄), or in the phone's
+Settings → Apps → Tickit.
+
+| Version | What changed |
+|---|---|
+| 1.0 | First version |
+| 1.1 | Full-screen edit page with Back/Done, ticks stay until the list is finished, "All" tab, symbols, quick add, press-and-hold menu |
+
 ### Permissions it asks for
 - **Notifications**: for reminders.
 - **Alarms & reminders**: so reminders arrive on time. Android 14+ may ask you to allow this; tap the banner on the home screen.

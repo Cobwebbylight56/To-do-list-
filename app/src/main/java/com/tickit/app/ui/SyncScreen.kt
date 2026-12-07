@@ -167,6 +167,11 @@ fun SyncScreen(vm: TodoViewModel, onBack: () -> Unit) {
                     Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Import from file")
                 }
             }
+            Text(
+                "Tickit version ${com.tickit.app.BuildConfig.VERSION_NAME}",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+            )
         }
     }
 }
