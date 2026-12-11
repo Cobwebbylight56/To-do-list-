@@ -88,7 +88,12 @@ class Screenshots {
                     t("Water the plants", Priority.CAN_WAIT, null, repeat = Repeat.WEEKLY),
                     t("Pay the rent", Priority.URGENT, null, repeat = Repeat.MONTHLY),
                     t("Sort old photos", Priority.SOMEDAY, null),
-                ),
+                ) + listOf(1, 1, 2, 3, 3, 3, 4).mapIndexed { i, daysAgo ->
+                    // Finished earlier this week, for the Progress page.
+                    val at = now - daysAgo * 24 * h
+                    if (at < com.tickit.app.logic.Repeats.periodStart(Repeat.WEEKLY, now)) null
+                    else t("Done earlier $i", Priority.SOON, null, list = if (i % 2 == 0) "house" else "car", done = true).copy(doneAt = at, archived = true)
+                }.filterNotNull(),
             )
         }
         return TodoViewModel(Application(), repo).apply { homeIntroPlayed = true }
@@ -203,5 +208,10 @@ class Screenshots {
                 }
             }
         }
+    }
+
+    @Test fun progressPage() {
+        val vm = sampleVm()
+        shot("progress") { HomeScreen(vm, {}, {}, { _, _, _ -> }, {}, startPage = 1) }
     }
 }

@@ -62,8 +62,8 @@ data class ViewInfo(val key: String, val name: String, val icon: androidx.compos
 
 @Composable
 fun viewInfo(key: String, data: TodoData): ViewInfo = when (key) {
-    TodoViewModel.WEEKLY -> ViewInfo(key, "Weekly", Icons.Rounded.EventRepeat, Color(0xFF0EA5A4), null, Repeat.WEEKLY)
-    TodoViewModel.MONTHLY -> ViewInfo(key, "Monthly", Icons.Rounded.CalendarMonth, Color(0xFFBE185D), null, Repeat.MONTHLY)
+    TodoViewModel.WEEKLY -> ViewInfo(key, "Weekly", Icons.Rounded.EventRepeat, WeeklyColor, null, Repeat.WEEKLY)
+    TodoViewModel.MONTHLY -> ViewInfo(key, "Monthly", Icons.Rounded.CalendarMonth, MonthlyColor, null, Repeat.MONTHLY)
     TodoViewModel.ALL -> ViewInfo(key, "All tasks", Icons.Rounded.Star, MaterialTheme.colorScheme.primary, null, Repeat.NONE)
     else -> {
         val l = data.visibleLists.firstOrNull { it.id == key }

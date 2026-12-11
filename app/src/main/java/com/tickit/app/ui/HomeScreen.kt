@@ -50,10 +50,15 @@ import com.tickit.app.data.TaskList
 import com.tickit.app.data.TodoData
 import com.tickit.app.logic.Attention
 import com.tickit.app.logic.Clashes
+import com.tickit.app.logic.Repeats
 import com.tickit.app.ui.theme.ListColors
 import com.tickit.app.ui.theme.listColor
 import com.tickit.app.ui.theme.SectionLabel
 import kotlinx.coroutines.launch
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 /** The home page: the top 5 things to do, then a box for each list. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -64,6 +69,7 @@ fun HomeScreen(
     onEdit: (Task) -> Unit,
     onNew: (title: String, listId: String, repeat: Repeat) -> Unit,
     onOpenSync: () -> Unit,
+    startPage: Int = 0,
 ) {
     val data by vm.repo.data.collectAsStateWithLifecycle()
     val now by vm.now.collectAsStateWithLifecycle()
@@ -134,6 +140,14 @@ fun HomeScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
 
+    // Two pages: Today, and Progress (swipe left or tap the tab).
+    val pager = rememberPagerState(initialPage = startPage) { 2 }
+    val prefs = remember { runCatching { context.getSharedPreferences("tickit_prefs", android.content.Context.MODE_PRIVATE) }.getOrNull() }
+    var hintSeen by remember { mutableStateOf(prefs?.getBoolean("progress_hint_seen", false) ?: false) }
+    fun dismissHint() { hintSeen = true; prefs?.edit()?.putBoolean("progress_hint_seen", true)?.apply() }
+    LaunchedEffect(pager.currentPage) { if (pager.currentPage == 1 && !hintSeen) dismissHint() }
+    BackHandler(enabled = pager.currentPage == 1) { scope.launch { pager.animateScrollToPage(0) } }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
@@ -148,7 +162,7 @@ fun HomeScreen(
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
+            if (pager.currentPage == 0) ExtendedFloatingActionButton(
                 onClick = { onNew("", TodoData.MAIN_LIST_ID, Repeat.NONE) },
                 icon = { Icon(Icons.Rounded.Add, null) },
                 text = { Text("New task") },
@@ -158,15 +172,50 @@ fun HomeScreen(
             )
         },
     ) { pad ->
+      Column(Modifier.fillMaxSize().padding(top = pad.calculateTopPadding())) {
+        HomeTabs(pager.currentPage, pager.currentPageOffsetFraction) { scope.launch { pager.animateScrollToPage(it) } }
+        androidx.compose.animation.AnimatedVisibility(!hintSeen && pager.currentPage == 0) {
+            Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.small,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp).fillMaxWidth()) {
+                Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Swipe, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Swipe left to see your progress →", style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.weight(1f))
+                    IconButton(onClick = ::dismissHint) { Icon(Icons.Rounded.Close, "Hide tip", tint = MaterialTheme.colorScheme.onSecondaryContainer) }
+                }
+            }
+        }
+        HorizontalPager(pager, beyondViewportPageCount = 1, modifier = Modifier.weight(1f), verticalAlignment = Alignment.Top) { page ->
+        if (page == 1) {
+            ProgressPage(
+                data = data, now = now,
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = pad.calculateBottomPadding() + 32.dp),
+                onOpenView = onOpenView, onOpenTask = { vm.repo.markChecked(it.id); onEdit(it) },
+            )
+        } else
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding() + 4.dp, bottom = pad.calculateBottomPadding() + 96.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = pad.calculateBottomPadding() + 96.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
             item(key = "hero") {
                 Box(Modifier.staggerIn(0, playIntro)) {
                     HeroCard(title = "Your day", left = current.count { !it.done }, doneToday = current.count { it.done }, now = now)
+                }
+            }
+            // Weekly and monthly sit at the top, side by side.
+            item(key = "periods") {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.staggerIn(1, playIntro)) {
+                    PeriodCard(
+                        "This week", Icons.Rounded.EventRepeat, WeeklyColor, tasksFor(TodoViewModel.WEEKLY, current),
+                        Repeats.resetLabel(Repeat.WEEKLY, now), Modifier.weight(1f),
+                    ) { origin -> vm.openOrigin.value = origin; onOpenView(TodoViewModel.WEEKLY) }
+                    PeriodCard(
+                        "This month", Icons.Rounded.CalendarMonth, MonthlyColor, tasksFor(TodoViewModel.MONTHLY, current),
+                        Repeats.resetLabel(Repeat.MONTHLY, now), Modifier.weight(1f),
+                    ) { origin -> vm.openOrigin.value = origin; onOpenView(TodoViewModel.MONTHLY) }
                 }
             }
             item(key = "quick") {
@@ -213,12 +262,13 @@ fun HomeScreen(
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.animateItem().staggerIn(2 + i, playIntro)) {
                         Text("${i + 1}", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                             modifier = Modifier.width(22.dp))
-                        SwipeableTask(
-                            task = t, now = now, listName = listNames[t.listId], clashes = t.id in clashingIds,
-                            onToggle = { toggle(t) }, onDelete = { delete(t) },
-                            onClick = { vm.repo.markChecked(t.id); onEdit(t) }, menu = menu,
-                            modifier = Modifier.weight(1f),
-                        )
+                        // No swipe here: sideways swipes on this page change to Progress.
+                        Box(Modifier.weight(1f)) {
+                            TaskCard(
+                                task = t, now = now, listName = listNames[t.listId], clashes = t.id in clashingIds,
+                                onToggle = { toggle(t) }, onClick = { vm.repo.markChecked(t.id); onEdit(t) }, menu = menu,
+                            )
+                        }
                     }
                 }
             }
@@ -247,10 +297,6 @@ fun HomeScreen(
             }
             val boxes = buildList {
                 add(BoxData(TodoViewModel.ALL, "All tasks", Icons.Rounded.Star, primary, current, null, null))
-                add(BoxData(TodoViewModel.WEEKLY, "Weekly", Icons.Rounded.EventRepeat, Color(0xFF0EA5A4),
-                    tasksFor(TodoViewModel.WEEKLY, current), "Resets Monday", null))
-                add(BoxData(TodoViewModel.MONTHLY, "Monthly", Icons.Rounded.CalendarMonth, Color(0xFFBE185D),
-                    tasksFor(TodoViewModel.MONTHLY, current), "Resets on the 1st", null))
                 lists.forEach { l ->
                     add(BoxData(l.id, l.name, Symbols.of(l.icon).icon, listColor(l), tasksFor(l.id, current), null, l))
                 }
@@ -274,6 +320,8 @@ fun HomeScreen(
                 }
             }
         }
+        }
+      }
     }
 
     if (themeDialog) ThemePicker(onDismiss = { themeDialog = false })
@@ -293,6 +341,102 @@ fun HomeScreen(
             onSave = { name, color, icon, custom -> vm.repo.upsertList(l.copy(name = name, colorIndex = color, icon = icon, customColor = custom)); listDialog = null },
             onDelete = { vm.repo.deleteList(l.id); listDialog = null },
         )
+    }
+}
+
+/** "Today | Progress" tabs, with an underline that follows your finger as you swipe. */
+@Composable
+private fun HomeTabs(page: Int, offset: Float, onSelect: (Int) -> Unit) {
+    val titles = listOf("Today" to Icons.Rounded.Today, "Progress" to Icons.Rounded.BarChart)
+    TabRow(
+        selectedTabIndex = page,
+        containerColor = MaterialTheme.colorScheme.background,
+        indicator = { positions ->
+            if (positions.size == 2) {
+                val pos = (page + offset).coerceIn(0f, 1f)
+                val left = androidx.compose.ui.unit.lerp(positions[0].left, positions[1].left, pos)
+                val width = androidx.compose.ui.unit.lerp(positions[0].width, positions[1].width, pos)
+                Box(
+                    Modifier.fillMaxWidth().wrapContentSize(Alignment.BottomStart).offset(x = left + 24.dp).width(width - 48.dp).height(3.dp)
+                        .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)).background(MaterialTheme.colorScheme.primary),
+                )
+            }
+        },
+        divider = { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)) },
+    ) {
+        titles.forEachIndexed { i, (label, icon) ->
+            Tab(
+                selected = page == i, onClick = { onSelect(i) },
+                text = { Text(label, style = MaterialTheme.typography.titleSmall) },
+                icon = { Icon(icon, null, Modifier.size(20.dp)) },
+                selectedContentColor = MaterialTheme.colorScheme.primary,
+                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+val WeeklyColor = Color(0xFF0E9594)
+val MonthlyColor = Color(0xFFBE185D)
+
+/** Weekly / Monthly card at the top of the home page. */
+@Composable
+fun PeriodCard(
+    title: String, icon: ImageVector, color: Color, tasks: List<Task>, resetText: String,
+    modifier: Modifier = Modifier, onClick: (TransformOrigin) -> Unit,
+) {
+    var origin by remember { mutableStateOf(TransformOrigin.Center) }
+    val done = tasks.count { it.done }
+    val total = tasks.size
+    val progress by animateFloatAsState(if (total == 0) 0f else done.toFloat() / total, spring(stiffness = Spring.StiffnessLow), label = "period")
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.96f else 1f, spring(Spring.DampingRatioMediumBouncy), label = "press")
+    Surface(
+        onClick = { onClick(origin) },
+        interactionSource = interaction,
+        shape = MaterialTheme.shapes.large,
+        color = color.copy(alpha = 0.12f),
+        modifier = modifier.scale(scale).onGloballyPositioned { c ->
+            val root = c.findRootCoordinates().size
+            val centre = c.boundsInRoot().center
+            if (root.width > 0 && root.height > 0) origin = TransformOrigin(centre.x / root.width, centre.y / root.height)
+        },
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(30.dp).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
+                    Icon(icon, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, modifier = Modifier.weight(1f))
+                androidx.compose.animation.AnimatedVisibility(
+                    total > 0 && done == total,
+                    enter = androidx.compose.animation.scaleIn(spring(Spring.DampingRatioMediumBouncy)) + androidx.compose.animation.fadeIn(),
+                    exit = androidx.compose.animation.fadeOut(),
+                ) { Icon(Icons.Rounded.CheckCircle, "All done", tint = color, modifier = Modifier.size(20.dp)) }
+            }
+            Spacer(Modifier.height(8.dp))
+            val allDone = total > 0 && done == total
+            Text(
+                when {
+                    total == 0 -> "Nothing yet – tap to add"
+                    allDone -> if (title == "This week") "All done this week" else "All done this month"
+                    else -> "$done of $total ticked"
+                },
+                style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+                color = if (allDone) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface,
+                fontWeight = if (allDone) androidx.compose.ui.text.font.FontWeight.Bold else null,
+            )
+            Spacer(Modifier.height(6.dp))
+            LinearProgressIndicator(
+                progress = { progress }, color = color, trackColor = color.copy(alpha = 0.2f),
+                strokeCap = StrokeCap.Round, drawStopIndicator = {},
+                modifier = Modifier.fillMaxWidth().height(6.dp),
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(resetText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
     }
 }
 

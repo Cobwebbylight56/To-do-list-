@@ -14,7 +14,9 @@ Whimsy Injector (animations) and Realtime Collaboration Engineer (phone-to-phone
 | **Knowing when to cross it off** | Give a task a time and Tickit tells you when it's due ("Time to tick off: …"), with **Done** and **Snooze 1 h** buttons right on the notification. Late tasks turn red and say "Overdue". |
 | **Ticks stay until the list is finished** | Ticking a task shows a ✓ and keeps it in place (faded, crossed out). When everything in the list is ticked you get confetti and "All done!", then the ticked tasks clear away (with Undo). Cleared tasks are kept under *Finished earlier*, where you can bring them back. |
 | **Symbols** | Every task gets a symbol (car, shopping, house, decorating, repairs, garden, reminder, bills, health, gifts, food, laundry, pets, call, email, appointment, travel, work, school, fitness). It's picked from the words you type ("Book MOT" → car), or choose your own. Lists have symbols too. |
-| **Home page** | Shows your **Top 5 to do** (overdue first, then most urgent), then a **box for each list**: All tasks, Weekly, Monthly and your own lists (House, Car, Shopping…), each with how many are left and a progress bar. Tap a box to open it; ← goes back. Long-press a list's box to rename it or change its symbol or colour. |
+| **Home page** | Shows your **Top 5 to do** (overdue first, then most urgent), then a **box for each list**: All tasks and your own lists (House, Car, Shopping…), each with how many are left and a progress bar. Tap a box to open it; ← goes back. Long-press a list's box to rename it or change its symbol or colour. |
+| **This week / This month** | Two cards at the very top of the home page show your weekly and monthly jobs: "3 of 5 ticked", a progress bar, and when they start again. Tap one to open it. |
+| **Progress page** | Swipe left on the home page (or tap the **Progress** tab) to see: how many things you've ticked since Monday (a big ring), a bar for each day of the week, bars for weekly and monthly jobs, a bar for each list, and every job with steps. Back (or swiping right) returns to **Today**. |
 | **Coming up first** | Anything overdue, due today or due tomorrow is pushed to the top: first in the Top 5, and in its own *Coming up* section at the top of every list, soonest first. |
 | **Colours** | Tap the 🎨 palette on the home page to pick a theme: **Tangerine** (default), **Lagoon**, **Meadow**, **Berry** or **Sky**. In dark mode choose the background style too: **Charcoal** (clean grey, default), **Midnight** (deep navy) or **Black** (true black, saves battery on OLED screens like Samsung's). Lists can use any of 16 colours, or **any colour at all** from the **colour wheel** (drag round for the colour, in and out for how strong, and a Dark–Bright slider). Tap **Save colour** to keep it in your **favourite colours** underneath; tap a favourite to use it, press and hold to remove it. All colour pairs meet WCAG AA contrast. |
 | **Jobs that grow** | Started a job and found it's bigger than it looked (say, replacing a part and finding something else is broken)? Press and hold the task and tap **Found more to do**, then type each new job on its own line. The task gets **steps** with a progress bar ("2/4 steps") and a **More to do** label; new steps are marked *Found later*. Tap "2/4 steps" on the card to see and tick the steps. **I've started this** marks a job as *Started*. Ticking a job with steps still open asks "Tick them all off too?"; ticking the last step offers to tick off the job. Steps can also be added, edited, ticked or removed on the edit page. |
@@ -48,10 +50,11 @@ Settings → Apps → Tickit.
 |---|---|
 | 1.0 | First version |
 | 1.1 | Full-screen edit page with Back/Done, ticks stay until the list is finished, "All" tab, symbols, quick add, press-and-hold menu |
+| 1.2 | New home page (Top 5 to do + a box for each list), Weekly and Monthly boxes whose ticks reset, swipes need a longer drag |
+| 1.3 | New colour themes (Tangerine default, Lagoon, Meadow, Berry, Sky) and 16 list colours, tasks due today/tomorrow pushed to the top ("Coming up"), lots more animation |
 | 1.4 | New dark mode: choose Charcoal (default), Midnight or Black in the 🎨 Colours menu |
 | 1.5 | Jobs that grow: "Found more to do", steps with progress, Started / More to do labels. Colour wheel for list colours, with saved favourite colours |
-| 1.3 | New colour themes (Tangerine default, Lagoon, Meadow, Berry, Sky) and 16 list colours, tasks due today/tomorrow pushed to the top ("Coming up"), lots more animation |
-| 1.2 | New home page (Top 5 to do + a box for each list), Weekly and Monthly boxes whose ticks reset, swipes need a longer drag |
+| 1.6 | This week / This month cards at the top of the home page. New Progress page: swipe left from Today. Top 5 rows no longer swipe (so the page swipe works); tap the circle to tick |
 
 ### Permissions it asks for
 - **Notifications**: for reminders.
@@ -64,6 +67,7 @@ Settings → Apps → Tickit.
 ![Colour themes](screenshots/1.3_colour_themes.png)
 ![Dark mode options](screenshots/1.4_dark_mode_options.png)
 ![Jobs that grow and the colour wheel](screenshots/1.5_steps_and_colour_wheel.png)
+![Weekly and monthly at the top, and the Progress page](screenshots/1.6_top_cards_and_progress.png)
 
 ## Tests
 

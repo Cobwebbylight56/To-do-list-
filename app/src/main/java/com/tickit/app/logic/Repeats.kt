@@ -37,6 +37,17 @@ object Repeats {
         return c.timeInMillis
     }
 
+    /** "Resets Monday", "Resets tomorrow", "Resets on the 1st"... */
+    fun resetLabel(repeat: Repeat, now: Long): String {
+        val days = ((nextReset(repeat, now) - now + 3_600_000L * 2) / 86_400_000L).toInt()
+        return when {
+            repeat == Repeat.NONE -> ""
+            days <= 1 -> "Starts again tomorrow"
+            repeat == Repeat.WEEKLY -> "Starts again Monday"
+            else -> "Starts again on the 1st"
+        }
+    }
+
     private fun step(repeat: Repeat, t: Long): Long {
         val c = cal(t)
         if (repeat == Repeat.WEEKLY) c.add(Calendar.WEEK_OF_YEAR, 1) else c.add(Calendar.MONTH, 1)
