@@ -42,6 +42,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -151,7 +152,7 @@ fun DueChip(task: Task, now: Long) {
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun TaskCard(
     task: Task,
@@ -209,9 +210,11 @@ fun TaskCard(
                             if (task.repeat == com.tickit.app.data.Repeat.NONE) "Ticked off ✓" else "Ticked off ✓ · ${task.repeat.resetsText.lowercase()}",
                             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(top = 2.dp),
                         )
-                    } else if (task.dueAt != null || listName != null || clashes || task.repeat != com.tickit.app.data.Repeat.NONE) {
+                    } else if (task.dueAt != null || listName != null || clashes || task.repeat != com.tickit.app.data.Repeat.NONE ||
+                        task.steps.isNotEmpty() || task.started) {
                         Spacer(Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (task.steps.isEmpty()) JobStatusChip(task)
                             if (task.repeat != com.tickit.app.data.Repeat.NONE) {
                                 Row(
                                     Modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 6.dp, vertical = 3.dp),
@@ -231,6 +234,7 @@ fun TaskCard(
                                 Text(listName, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                             }
                         }
+                        CardSteps(task, pColor, menu.jobs)
                     }
                 }
                 IconButton(onClick = onClick) {
@@ -248,6 +252,7 @@ class TaskMenuActions(
     val snooze: (Task) -> Unit,
     val addToCalendar: (Task) -> Unit,
     val delete: (Task) -> Unit,
+    val jobs: JobUi? = null,
 )
 
 @Composable
@@ -260,6 +265,20 @@ private fun TaskMenu(task: Task, open: Boolean, onDismiss: () -> Unit, actions: 
             leadingIcon = { Icon(if (task.done) Icons.Rounded.Undo else Icons.Rounded.Check, null) },
             onClick = { onDismiss(); onToggle() },
         )
+        if (actions.jobs != null) {
+            DropdownMenuItem(
+                text = { Text("Found more to do") },
+                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
+                onClick = { onDismiss(); actions.jobs.foundMore = task },
+            )
+            if (!task.started && task.steps.isEmpty() && !task.done) {
+                DropdownMenuItem(
+                    text = { Text("I've started this") },
+                    leadingIcon = { Icon(Icons.Rounded.PlayArrow, null) },
+                    onClick = { onDismiss(); actions.jobs.setStarted(task) },
+                )
+            }
+        }
         HorizontalDivider()
         Priority.entries.forEach { p ->
             DropdownMenuItem(
@@ -515,7 +534,8 @@ fun ListPill(
     onLongClick: (() -> Unit)?,
 ) {
     val bg by animateColorAsState(if (selected) color else MaterialTheme.colorScheme.surface, label = "pill")
-    val fg = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
+    val onC = com.tickit.app.ui.theme.contentOn(color)
+    val fg = if (selected) onC else MaterialTheme.colorScheme.onSurface
     val scale by animateFloatAsState(if (selected) 1.05f else 1f, spring(Spring.DampingRatioMediumBouncy), label = "pillScale")
     val haptic = LocalHapticFeedback.current
     Row(
@@ -528,14 +548,14 @@ fun ListPill(
             .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = if (selected) Color.White else color, modifier = Modifier.size(18.dp))
+        Icon(icon, null, tint = if (selected) onC else color, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(6.dp))
         Text(name, color = fg, style = MaterialTheme.typography.labelLarge, maxLines = 1)
         if (count > 0) {
             Spacer(Modifier.width(6.dp))
             Box(
-                Modifier.clip(CircleShape).background(if (selected) Color.White.copy(alpha = 0.25f) else color.copy(alpha = 0.15f)).padding(horizontal = 7.dp, vertical = 1.dp),
-            ) { Text("$count", color = if (selected) Color.White else color, style = MaterialTheme.typography.labelMedium) }
+                Modifier.clip(CircleShape).background(if (selected) onC.copy(alpha = 0.25f) else color.copy(alpha = 0.15f)).padding(horizontal = 7.dp, vertical = 1.dp),
+            ) { Text("$count", color = if (selected) onC else color, style = MaterialTheme.typography.labelMedium) }
         }
     }
 }

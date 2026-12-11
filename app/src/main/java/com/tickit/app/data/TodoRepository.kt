@@ -49,6 +49,34 @@ class TodoRepository(private val file: File) {
         it.copy(done = done, doneAt = if (done) now() else null, lastCheckedAt = now(), archived = if (done) it.archived else false)
     }
 
+    /** "Found more to do": adds steps and re-opens the job. */
+    fun addSteps(id: String, texts: List<String>) {
+        val clean = texts.map { it.trim() }.filter { it.isNotEmpty() }
+        if (clean.isEmpty()) return
+        editTask(id) { t ->
+            t.copy(
+                steps = t.steps + clean.map { Step(text = it, addedLater = true) },
+                started = true, done = false, doneAt = null, archived = false, lastCheckedAt = now(),
+            )
+        }
+    }
+
+    fun setStarted(id: String) = editTask(id) { it.copy(started = true, lastCheckedAt = now()) }
+
+    /** Ticks or unticks a step. Unticking a step of a finished job re-opens the job. */
+    fun toggleStep(id: String, stepId: String) = editTask(id) { t ->
+        val steps = t.steps.map { if (it.id == stepId) it.copy(done = !it.done) else it }
+        val reopened = steps.any { it.id == stepId && !it.done } && t.done
+        t.copy(steps = steps, started = true, lastCheckedAt = now(),
+            done = if (reopened) false else t.done, doneAt = if (reopened) null else t.doneAt,
+            archived = if (reopened) false else t.archived)
+    }
+
+    /** Ticks the job off along with every step. */
+    fun finishAll(id: String) = editTask(id) { t ->
+        t.copy(steps = t.steps.map { it.copy(done = true) }, done = true, doneAt = now(), lastCheckedAt = now())
+    }
+
     fun markChecked(id: String) = editTask(id) { it.copy(lastCheckedAt = now(), snoozedUntil = null) }
 
     fun snooze(id: String, minutes: Int) = editTask(id) {

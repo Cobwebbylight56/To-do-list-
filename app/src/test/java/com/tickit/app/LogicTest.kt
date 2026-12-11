@@ -10,6 +10,9 @@ import com.tickit.app.logic.Clashes
 import com.tickit.app.logic.IconGuess
 import com.tickit.app.logic.Repeats
 import com.tickit.app.data.Repeat
+import com.tickit.app.data.Step
+import com.tickit.app.data.JobStatus
+import com.tickit.app.data.TodoRepository
 import java.util.Calendar
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -136,5 +139,57 @@ class LogicTest {
         assertFalse(Attention.isComingUp(nextWeekUrgent, n))
         val order = listOf(undatedUrgent, nextWeekUrgent, tomorrowSomeday, overdue).sortedWith(Attention.topOrder(n)).map { it.id }
         assertEquals(listOf("o", "t", "w", "u"), order) // same priority: a dated task comes before an undated one
+    }
+
+    private fun repoWith(vararg tasks: Task): TodoRepository {
+        val f = java.io.File.createTempFile("tickit-test", ".json").apply { delete() }
+        return TodoRepository(f).apply { update { TodoData(tasks = tasks.toList()) } }
+    }
+
+    @Test fun jobStatusFollowsTheSteps() {
+        val t = Task(listId = "main", title = "Fix tap")
+        assertEquals(JobStatus.TO_DO, t.status)
+        assertEquals(JobStatus.STARTED, t.copy(started = true).status)
+        assertEquals(JobStatus.STARTED, t.copy(steps = listOf(Step(text = "a", done = true), Step(text = "b"))).status)
+        assertEquals(JobStatus.MORE_TO_DO, t.copy(steps = listOf(Step(text = "a", done = true), Step(text = "b", addedLater = true))).status)
+        assertEquals(JobStatus.DONE, t.copy(done = true, steps = listOf(Step(text = "b", addedLater = true))).status)
+    }
+
+    @Test fun foundMoreToDoReopensAFinishedJob() {
+        val repo = repoWith(Task(id = "x", listId = "main", title = "Fix tap", done = true, doneAt = 1, archived = true))
+        repo.addSteps("x", listOf("Buy washer", "  ", "Call plumber "))
+        val t = repo.task("x")!!
+        assertFalse(t.done); assertFalse(t.archived); assertTrue(t.started)
+        assertEquals(listOf("Buy washer", "Call plumber"), t.steps.map { it.text })
+        assertTrue(t.steps.all { it.addedLater })
+        assertEquals(JobStatus.MORE_TO_DO, t.status)
+    }
+
+    @Test fun tickingStepsAndFinishingAll() {
+        val repo = repoWith(Task(id = "x", listId = "main", title = "Paint", steps = listOf(Step(id = "a", text = "Buy paint"), Step(id = "b", text = "Paint"))))
+        repo.toggleStep("x", "a")
+        repo.toggleStep("x", "b")
+        assertFalse("ticking every step doesn't tick the job for you", repo.task("x")!!.done)
+        repo.finishAll("x")
+        assertTrue(repo.task("x")!!.done)
+        repo.toggleStep("x", "b") // unticking a step re-opens the job
+        val t = repo.task("x")!!
+        assertFalse(t.done); assertEquals(1, t.openSteps)
+    }
+
+    @Test fun weeklyResetDropsSurprisesAndUnticksSteps() {
+        val bins = Task(listId = "main", title = "Bins", repeat = Repeat.WEEKLY, done = true, doneAt = at(2026, 12, 8), started = true,
+            steps = listOf(Step(text = "Recycling", done = true), Step(text = "Bin bag split", addedLater = true, done = true)))
+        val reset = Repeats.refresh(bins, at(2026, 12, 14, 8))!!
+        assertEquals(listOf("Recycling"), reset.steps.map { it.text })
+        assertFalse(reset.steps.single().done)
+        assertFalse(reset.started)
+    }
+
+    @Test fun oldSavedDataWithoutStepsStillLoads() {
+        val old = """{"lists":[],"tasks":[{"id":"1","listId":"main","title":"Old task"}]}"""
+        val repo = repoWith()
+        val t = repo.parse(old).tasks.single()
+        assertTrue(t.steps.isEmpty()); assertFalse(t.started)
     }
 }

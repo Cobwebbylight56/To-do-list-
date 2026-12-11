@@ -15,6 +15,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.TextStyle
@@ -181,6 +182,46 @@ val ListColors = listOf(
     Color(0xFF8D5A3B), // Cocoa
     Color(0xFF475569), // Slate
 )
+
+/** The colour a list shows in: its colour-wheel pick, or one of [ListColors]. */
+fun listColor(l: com.tickit.app.data.TaskList): Color =
+    l.customColor?.let { Color(it.toInt()) } ?: ListColors[l.colorIndex % ListColors.size]
+
+/** Darkens a pale colour until white writing on it is easy to read. */
+fun Color.deepenForWhite(): Color {
+    var c = this
+    repeat(8) { if (c.luminance() > 0.22f) c = androidx.compose.ui.graphics.lerp(c, Color.Black, 0.15f) }
+    return c
+}
+
+/** White or near-black, whichever reads better on [bg]. */
+fun contentOn(bg: Color): Color = if (bg.luminance() > 0.42f) Color(0xFF1A1A1A) else Color.White
+
+/** Favourite colours saved from the colour wheel (kept on this phone). */
+object FavouriteColors {
+    private val _colors = MutableStateFlow<List<Long>>(emptyList())
+    val colors: StateFlow<List<Long>> = _colors.asStateFlow()
+
+    fun load(context: Context) {
+        val raw = context.getSharedPreferences("tickit_prefs", Context.MODE_PRIVATE).getString("fav_colors", "") ?: ""
+        _colors.value = raw.split(',').mapNotNull { it.toLongOrNull() }
+    }
+
+    private fun save(context: Context, list: List<Long>) {
+        context.getSharedPreferences("tickit_prefs", Context.MODE_PRIVATE).edit().putString("fav_colors", list.joinToString(",")).apply()
+        _colors.value = list
+    }
+
+    fun add(context: Context, argb: Long) {
+        if (argb in _colors.value) return
+        save(context, (listOf(argb) + _colors.value).take(16))
+    }
+
+    /** For screenshots and tests only. */
+    fun preview(list: List<Long>) { _colors.value = list }
+
+    fun remove(context: Context, argb: Long) = save(context, _colors.value - argb)
+}
 
 /** The gradient for the big header card in the current theme. */
 val LocalHeroColors = staticCompositionLocalOf { AppTheme.TANGERINE.heroLight }

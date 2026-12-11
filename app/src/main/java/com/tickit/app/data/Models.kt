@@ -25,11 +25,25 @@ data class TaskList(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
     val colorIndex: Int = 0,
+    /** A colour picked on the colour wheel (ARGB). Overrides [colorIndex] when set. */
+    val customColor: Long? = null,
     /** Symbol key, see [com.tickit.app.logic.IconGuess]. */
     val icon: String? = null,
     val updatedAt: Long = System.currentTimeMillis(),
     val deleted: Boolean = false,
 )
+
+/** One step of a bigger job. [addedLater] = found while doing the job ("found more to do"). */
+@Serializable
+data class Step(
+    val id: String = UUID.randomUUID().toString(),
+    val text: String,
+    val done: Boolean = false,
+    val addedLater: Boolean = false,
+)
+
+/** Worked out from the task, never stored, so it can't drift from the steps. */
+enum class JobStatus(val label: String) { TO_DO("To do"), STARTED("Started"), MORE_TO_DO("More to do"), DONE("Done") }
 
 @Serializable
 data class Task(
@@ -56,6 +70,10 @@ data class Task(
     /** Ticked tasks are cleared away (archived) once everything in the list is ticked. */
     val archived: Boolean = false,
     val repeat: Repeat = Repeat.NONE,
+    /** Steps of a bigger job, e.g. "Buy a new pipe", "Call a plumber". */
+    val steps: List<Step> = emptyList(),
+    /** "I've started this" - begun looking at it. */
+    val started: Boolean = false,
     /** Tombstone, kept so deletions sync to the other phone. */
     val deleted: Boolean = false,
 ) {
@@ -65,6 +83,17 @@ data class Task(
     val isActive: Boolean get() = !done && !deleted && !archived
 
     val endAt: Long? get() = dueAt?.let { it + durationMinutes * 60_000L }
+
+    val stepsDone: Int get() = steps.count { it.done }
+    val openSteps: Int get() = steps.count { !it.done }
+
+    val status: JobStatus
+        get() = when {
+            done -> JobStatus.DONE
+            steps.any { !it.done && it.addedLater } -> JobStatus.MORE_TO_DO
+            started || steps.any { it.done } -> JobStatus.STARTED
+            else -> JobStatus.TO_DO
+        }
 }
 
 @Serializable

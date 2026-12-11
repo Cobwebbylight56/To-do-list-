@@ -17,6 +17,7 @@ class TodoApp : Application() {
         repo.refreshRepeating()
         Notifications.createChannels(this)
         com.tickit.app.ui.theme.ThemeStore.load(this)
+        com.tickit.app.ui.theme.FavouriteColors.load(this)
         val scheduler = ReminderScheduler(this)
         repo.onChanged = { scheduler.syncAll(it.tasks) }
         scheduler.syncAll(repo.data.value.tasks)

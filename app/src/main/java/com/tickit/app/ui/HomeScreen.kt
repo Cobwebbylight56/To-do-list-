@@ -51,6 +51,7 @@ import com.tickit.app.data.TodoData
 import com.tickit.app.logic.Attention
 import com.tickit.app.logic.Clashes
 import com.tickit.app.ui.theme.ListColors
+import com.tickit.app.ui.theme.listColor
 import com.tickit.app.ui.theme.SectionLabel
 import kotlinx.coroutines.launch
 
@@ -100,7 +101,10 @@ fun HomeScreen(
         view.performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY)
     }
 
+    val jobs = rememberJobUi(vm, snackbar, scope, ::buzz)
+
     fun toggle(t: Task) {
+        if (jobs.needsAsking(t)) return
         if (!t.done) { buzz(); justTicked += t.id }
         vm.repo.setDone(t.id, !t.done)
     }
@@ -113,7 +117,8 @@ fun HomeScreen(
             if (r == SnackbarResult.ActionPerformed) vm.repo.restoreTask(t.id)
         }
     }
-    val menu = rememberTaskMenu(vm, ::delete)
+    val menu = rememberTaskMenu(vm, ::delete, jobs)
+    JobDialogs(jobs, onFinished = { t -> justTicked += t.id })
 
     // Re-check exact-alarm permission whenever we come back to the app.
     var exactAllowed by remember { mutableStateOf(true) }
@@ -247,7 +252,7 @@ fun HomeScreen(
                 add(BoxData(TodoViewModel.MONTHLY, "Monthly", Icons.Rounded.CalendarMonth, Color(0xFFBE185D),
                     tasksFor(TodoViewModel.MONTHLY, current), "Resets on the 1st", null))
                 lists.forEach { l ->
-                    add(BoxData(l.id, l.name, Symbols.of(l.icon).icon, ListColors[l.colorIndex % ListColors.size], tasksFor(l.id, current), null, l))
+                    add(BoxData(l.id, l.name, Symbols.of(l.icon).icon, listColor(l), tasksFor(l.id, current), null, l))
                 }
                 add(null) // the "New list" box
             }
@@ -274,8 +279,8 @@ fun HomeScreen(
     if (themeDialog) ThemePicker(onDismiss = { themeDialog = false })
 
     if (newListDialog) {
-        ListDialog(null, onDismiss = { newListDialog = false }, onSave = { name, color, icon ->
-            val l = TaskList(name = name, colorIndex = color, icon = icon)
+        ListDialog(null, onDismiss = { newListDialog = false }, onSave = { name, color, icon, custom ->
+            val l = TaskList(name = name, colorIndex = color, icon = icon, customColor = custom)
             vm.repo.upsertList(l)
             newListDialog = false
             onOpenView(l.id)
@@ -285,7 +290,7 @@ fun HomeScreen(
         ListDialog(
             existing = l,
             onDismiss = { listDialog = null },
-            onSave = { name, color, icon -> vm.repo.upsertList(l.copy(name = name, colorIndex = color, icon = icon)); listDialog = null },
+            onSave = { name, color, icon, custom -> vm.repo.upsertList(l.copy(name = name, colorIndex = color, icon = icon, customColor = custom)); listDialog = null },
             onDelete = { vm.repo.deleteList(l.id); listDialog = null },
         )
     }
@@ -335,7 +340,7 @@ private fun ListBox(b: BoxData, modifier: Modifier, onClick: (TransformOrigin) -
                 Spacer(Modifier.weight(1f))
                 if (left > 0) {
                     Box(Modifier.clip(CircleShape).background(b.color).padding(horizontal = 9.dp, vertical = 2.dp)) {
-                        RollingNumber(left, MaterialTheme.typography.labelLarge, Color.White)
+                        RollingNumber(left, MaterialTheme.typography.labelLarge, com.tickit.app.ui.theme.contentOn(b.color))
                     }
                 }
                 // A little reward when a list is cleared.

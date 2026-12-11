@@ -49,7 +49,11 @@ object Repeats {
         val start = periodStart(task.repeat, now)
         var t = task
         if (t.done && (t.doneAt ?: 0L) < start) {
-            t = t.copy(done = false, doneAt = null, archived = false, lastCheckedAt = now)
+            t = t.copy(
+                done = false, doneAt = null, archived = false, lastCheckedAt = now, started = false,
+                // Last week's surprises go; the usual steps are unticked.
+                steps = t.steps.filterNot { it.addedLater }.map { it.copy(done = false) },
+            )
         }
         // A due time from an earlier week/month moves on to this one.
         var due = t.dueAt

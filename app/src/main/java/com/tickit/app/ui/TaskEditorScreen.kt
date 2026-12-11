@@ -41,6 +41,7 @@ import com.tickit.app.logic.CalendarHelper
 import com.tickit.app.logic.Clashes
 import com.tickit.app.logic.Format
 import com.tickit.app.ui.theme.ListColors
+import com.tickit.app.ui.theme.listColor
 import com.tickit.app.ui.theme.SectionLabel
 import com.tickit.app.ui.theme.color
 import java.util.Calendar
@@ -74,6 +75,7 @@ fun TaskEditorScreen(
     var listId by remember { mutableStateOf(existing?.listId ?: defaultListId) }
     var repeat by remember { mutableStateOf(existing?.repeat ?: initialRepeat) }
     var icon by remember { mutableStateOf(existing?.icon) } // null = pick from the title
+    val steps = remember { mutableStateListOf<com.tickit.app.data.Step>().apply { addAll(existing?.steps ?: emptyList()) } }
     var addToCalendar by remember { mutableStateOf(false) }
     var pickDate by remember { mutableStateOf(false) }
     var pickTime by remember { mutableStateOf(false) }
@@ -84,12 +86,16 @@ fun TaskEditorScreen(
     val draft = base.copy(
         title = title.trim(), notes = notes.trim(), priority = priority, dueAt = dueAt,
         remindBeforeMinutes = remindBefore, durationMinutes = duration, listId = listId, icon = icon, repeat = repeat,
-    )
+        steps = steps.map { it.copy(text = it.text.trim()) }.filter { it.text.isNotEmpty() },
+    ).let { d ->
+        // Ticking every step doesn't tick the job, but a new open step re-opens a finished one.
+        if (d.done && d.steps.any { !it.done } && d.steps != (existing?.steps ?: emptyList<com.tickit.app.data.Step>())) d.copy(done = false, doneAt = null, archived = false) else d
+    }
     val clashes = remember(dueAt, duration, remindBefore, allTasks) { Clashes.clashesWith(draft, allTasks) }
     val changed = if (existing == null) title.isNotBlank() else
         title.trim() != existing.title.trim() || notes.trim() != existing.notes.trim() || priority != existing.priority ||
             dueAt != existing.dueAt || remindBefore != existing.remindBeforeMinutes || duration != existing.durationMinutes ||
-            listId != existing.listId || icon != existing.icon || repeat != existing.repeat
+            listId != existing.listId || icon != existing.icon || repeat != existing.repeat || draft.steps != existing.steps
 
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (existing == null && initialTitle.isBlank()) runCatching { focus.requestFocus() } }
@@ -151,6 +157,12 @@ fun TaskEditorScreen(
                 modifier = Modifier.weight(1f).focusRequester(focus),
                 shape = MaterialTheme.shapes.small,
             )
+            }
+
+            // Steps: for jobs that turn out bigger than they looked.
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Label(if (steps.isEmpty()) "STEPS" else "STEPS · ${steps.count { it.done }}/${steps.size} DONE")
+                EditorSteps(steps, priority.color(dark), editing = existing != null)
             }
 
             // Symbol picker
@@ -294,7 +306,7 @@ fun TaskEditorScreen(
                         lists.forEach { l ->
                             FilterChip(
                                 selected = listId == l.id, onClick = { listId = l.id }, label = { Text(l.name) },
-                                leadingIcon = { Icon(Symbols.of(l.icon).icon, null, Modifier.size(16.dp), tint = ListColors[l.colorIndex % ListColors.size]) },
+                                leadingIcon = { Icon(Symbols.of(l.icon).icon, null, Modifier.size(16.dp), tint = listColor(l)) },
                             )
                         }
                     }

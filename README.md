@@ -16,7 +16,8 @@ Whimsy Injector (animations) and Realtime Collaboration Engineer (phone-to-phone
 | **Symbols** | Every task gets a symbol (car, shopping, house, decorating, repairs, garden, reminder, bills, health, gifts, food, laundry, pets, call, email, appointment, travel, work, school, fitness). It's picked from the words you type ("Book MOT" → car), or choose your own. Lists have symbols too. |
 | **Home page** | Shows your **Top 5 to do** (overdue first, then most urgent), then a **box for each list**: All tasks, Weekly, Monthly and your own lists (House, Car, Shopping…), each with how many are left and a progress bar. Tap a box to open it; ← goes back. Long-press a list's box to rename it or change its symbol or colour. |
 | **Coming up first** | Anything overdue, due today or due tomorrow is pushed to the top: first in the Top 5, and in its own *Coming up* section at the top of every list, soonest first. |
-| **Colours** | Tap the 🎨 palette on the home page to pick a theme: **Tangerine** (default), **Lagoon**, **Meadow**, **Berry** or **Sky**. In dark mode choose the background style too: **Charcoal** (clean grey, default), **Midnight** (deep navy) or **Black** (true black, saves battery on OLED screens like Samsung's). Lists can use any of 16 colours. All colour pairs meet WCAG AA contrast. |
+| **Colours** | Tap the 🎨 palette on the home page to pick a theme: **Tangerine** (default), **Lagoon**, **Meadow**, **Berry** or **Sky**. In dark mode choose the background style too: **Charcoal** (clean grey, default), **Midnight** (deep navy) or **Black** (true black, saves battery on OLED screens like Samsung's). Lists can use any of 16 colours, or **any colour at all** from the **colour wheel** (drag round for the colour, in and out for how strong, and a Dark–Bright slider). Tap **Save colour** to keep it in your **favourite colours** underneath; tap a favourite to use it, press and hold to remove it. All colour pairs meet WCAG AA contrast. |
+| **Jobs that grow** | Started a job and found it's bigger than it looked (say, replacing a part and finding something else is broken)? Press and hold the task and tap **Found more to do**, then type each new job on its own line. The task gets **steps** with a progress bar ("2/4 steps") and a **More to do** label; new steps are marked *Found later*. Tap "2/4 steps" on the card to see and tick the steps. **I've started this** marks a job as *Started*. Ticking a job with steps still open asks "Tick them all off too?"; ticking the last step offers to tick off the job. Steps can also be added, edited, ticked or removed on the edit page. |
 | **Weekly and monthly** | Set a task to repeat *Every week* or *Every month* (or add it from the Weekly/Monthly box). Its tick clears by itself every Monday, or on the 1st of the month, so you can tick it again. If it has a due time, that moves on too. |
 | **Things you haven't checked on** | The *Needs your attention* card at the top lists overdue tasks, tasks due soon, and tasks you haven't looked at for a while (1 day for *Do now*, 3 for *Soon*, 7 for *Can wait*, 14 for *Someday*). Tap **Done**, **Still on it** or **Later**. You also get a quiet round-up notification each morning around 9 am. |
 | **Reminder notifications** | Choose: at due time, 15 min before, 1 hour before, 1 day before, or none. Reminders are set again after the phone restarts. |
@@ -48,6 +49,7 @@ Settings → Apps → Tickit.
 | 1.0 | First version |
 | 1.1 | Full-screen edit page with Back/Done, ticks stay until the list is finished, "All" tab, symbols, quick add, press-and-hold menu |
 | 1.4 | New dark mode: choose Charcoal (default), Midnight or Black in the 🎨 Colours menu |
+| 1.5 | Jobs that grow: "Found more to do", steps with progress, Started / More to do labels. Colour wheel for list colours, with saved favourite colours |
 | 1.3 | New colour themes (Tangerine default, Lagoon, Meadow, Berry, Sky) and 16 list colours, tasks due today/tomorrow pushed to the top ("Coming up"), lots more animation |
 | 1.2 | New home page (Top 5 to do + a box for each list), Weekly and Monthly boxes whose ticks reset, swipes need a longer drag |
 
@@ -61,11 +63,12 @@ Settings → Apps → Tickit.
 ![Main screens](screenshots/1.3_main_screens.png)
 ![Colour themes](screenshots/1.3_colour_themes.png)
 ![Dark mode options](screenshots/1.4_dark_mode_options.png)
+![Jobs that grow and the colour wheel](screenshots/1.5_steps_and_colour_wheel.png)
 
 ## Tests
 
 - `./gradlew testDebugUnitTest` runs the logic tests (clashes, needs-attention rules, coming-up order,
-  weekly/monthly resets, sync merging) and checks the screens still match the saved screenshots.
+  weekly/monthly resets, job steps, sync merging) and checks the screens still match the saved screenshots.
 - `./gradlew recordPaparazziDebug` re-renders the screenshots (no phone needed) into `app/src/test/snapshots/images/`.
 
 ## Project layout

@@ -7,6 +7,9 @@ import android.os.Build
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -48,6 +51,8 @@ import com.tickit.app.data.TodoData
 import com.tickit.app.logic.CalendarHelper
 import com.tickit.app.logic.Clashes
 import com.tickit.app.ui.theme.ListColors
+import com.tickit.app.ui.theme.listColor
+import com.tickit.app.ui.theme.deepenForWhite
 import com.tickit.app.ui.theme.SectionLabel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -63,7 +68,7 @@ fun viewInfo(key: String, data: TodoData): ViewInfo = when (key) {
     else -> {
         val l = data.visibleLists.firstOrNull { it.id == key }
         if (l == null) ViewInfo(TodoViewModel.ALL, "All tasks", Icons.Rounded.Star, MaterialTheme.colorScheme.primary, null, Repeat.NONE)
-        else ViewInfo(key, l.name, Symbols.of(l.icon).icon, ListColors[l.colorIndex % ListColors.size], l, Repeat.NONE)
+        else ViewInfo(key, l.name, Symbols.of(l.icon).icon, listColor(l), l, Repeat.NONE)
     }
 }
 
@@ -137,7 +142,10 @@ fun ListScreen(
         }
     }
 
+    val jobs = rememberJobUi(vm, snackbar, scope, ::buzz)
+
     fun toggle(t: Task) {
+        if (jobs.needsAsking(t)) return
         if (!t.done) buzz()
         vm.repo.setDone(t.id, !t.done)
     }
@@ -152,7 +160,8 @@ fun ListScreen(
     }
 
     val newListId = info.list?.id ?: TodoData.MAIN_LIST_ID
-    val menu = rememberTaskMenu(vm, ::delete)
+    val menu = rememberTaskMenu(vm, ::delete, jobs)
+    JobDialogs(jobs)
 
     Box(Modifier.fillMaxSize()) {
         Scaffold(
@@ -194,7 +203,7 @@ fun ListScreen(
                 item(key = "hero") {
                     // A list's header takes the list's own colour, so it feels like the box opened up.
                     val heroColors = if (info.key == TodoViewModel.ALL) null else listOf(
-                        info.color, info.color.copy(alpha = 0.82f).compositeOver(Color.Black),
+                        info.color.deepenForWhite(), info.color.deepenForWhite().copy(alpha = 0.82f).compositeOver(Color.Black),
                     )
                     HeroCard(title = info.name, left = shown.count { !it.done }, doneToday = shown.count { it.done }, now = now, colors = heroColors)
                 }
@@ -310,7 +319,7 @@ fun ListScreen(
         ListDialog(
             existing = l,
             onDismiss = { editList = false },
-            onSave = { name, color, icon -> vm.repo.upsertList(l.copy(name = name, colorIndex = color, icon = icon)); editList = false },
+            onSave = { name, color, icon, custom -> vm.repo.upsertList(l.copy(name = name, colorIndex = color, icon = icon, customColor = custom)); editList = false },
             onDelete = { vm.repo.deleteList(l.id); editList = false; onBack() },
         )
     }
@@ -340,15 +349,16 @@ private fun ComingUpHeader(overdue: Int, left: Int, modifier: Modifier = Modifie
 
 /** The press-and-hold menu actions, shared by the home page and list pages. */
 @Composable
-fun rememberTaskMenu(vm: TodoViewModel, delete: (Task) -> Unit): TaskMenuActions {
+fun rememberTaskMenu(vm: TodoViewModel, delete: (Task) -> Unit, jobs: JobUi? = null): TaskMenuActions {
     val context = LocalContext.current
     val latestDelete by rememberUpdatedState(delete)
-    return remember(vm) {
+    return remember(vm, jobs) {
         TaskMenuActions(
             setPriority = { t, p -> vm.repo.editTask(t.id) { it.copy(priority = p) } },
             snooze = { t -> vm.repo.editTask(t.id) { it.copy(dueAt = System.currentTimeMillis() + 3_600_000L, remindBeforeMinutes = 0) } },
             addToCalendar = { t -> CalendarHelper.addToCalendar(context, t) },
             delete = { t -> latestDelete(t) },
+            jobs = jobs,
         )
     }
 }
@@ -415,9 +425,12 @@ private fun EmptyState(hadTasks: Boolean, repeat: Repeat) {
 fun ListDialog(
     existing: TaskList?,
     onDismiss: () -> Unit,
-    onSave: (String, Int, String?) -> Unit,
+    onSave: (String, Int, String?, Long?) -> Unit,
     onDelete: (() -> Unit)? = null,
+    startWithWheel: Boolean = false,
 ) {
+    var custom by remember { mutableStateOf(existing?.customColor) }
+    var wheelOpen by remember { mutableStateOf(startWithWheel || existing?.customColor != null) }
     var name by remember { mutableStateOf(existing?.name ?: "") }
     var color by remember { mutableIntStateOf(existing?.colorIndex ?: 1) }
     var icon by remember { mutableStateOf(existing?.icon ?: "task") }
@@ -426,7 +439,18 @@ fun ListDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (existing == null) "New list" else "Edit list") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            val chosen = custom?.let { Color(it.toInt()) } ?: ListColors[color % ListColors.size]
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                // Live preview of the list's box colour.
+                Row(
+                    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(chosen).padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val on = com.tickit.app.ui.theme.contentOn(chosen)
+                    Icon(Symbols.of(icon).icon, null, tint = on, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(name.ifBlank { "Your list" }, color = on, style = MaterialTheme.typography.titleMedium)
+                }
                 OutlinedTextField(name, { name = it }, label = { Text("Name, e.g. House, Car, Shopping") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Text("Symbol", style = SectionLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -447,9 +471,25 @@ fun ListDialog(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     ListColors.forEachIndexed { i, c ->
                         Box(
-                            Modifier.size(32.dp).clip(CircleShape).background(c).clickable { color = i },
+                            Modifier.size(32.dp).clip(CircleShape).background(c).clickable { color = i; custom = null },
                             contentAlignment = Alignment.Center,
-                        ) { if (i == color) Icon(Icons.Rounded.Check, "Selected", tint = Color.White, modifier = Modifier.size(18.dp)) }
+                        ) { if (i == color && custom == null) Icon(Icons.Rounded.Check, "Selected", tint = Color.White, modifier = Modifier.size(18.dp)) }
+                    }
+                }
+                // Any colour at all: the colour wheel, with saved favourites underneath.
+                OutlinedButton(onClick = { wheelOpen = !wheelOpen }, modifier = Modifier.fillMaxWidth()) {
+                    Box(Modifier.size(18.dp).clip(CircleShape).background(Brush.sweepGradient((0..6).map { Color.hsv(it * 60f % 360f, 1f, 1f) })))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (wheelOpen) "Hide colour wheel" else "More colours: colour wheel")
+                }
+                AnimatedVisibility(wheelOpen) {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        ColorWheel(
+                            hsv = Hsv.of(chosen),
+                            onChange = { custom = it.toColor().toArgbLong() },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        FavouriteColorsRow(chosen, onPick = { custom = it.toArgbLong() })
                     }
                 }
                 if (existing != null && onDelete != null) {
@@ -460,7 +500,7 @@ fun ListDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(name.trim(), color, icon) }, enabled = name.isNotBlank()) { Text("Done") } },
+        confirmButton = { TextButton(onClick = { onSave(name.trim(), color, icon, custom) }, enabled = name.isNotBlank()) { Text("Done") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
