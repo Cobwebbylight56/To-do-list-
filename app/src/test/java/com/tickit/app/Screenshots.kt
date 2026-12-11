@@ -35,9 +35,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.tickit.app.ui.ColorWheel
 import com.tickit.app.ui.FavouriteColorsRow
-import com.tickit.app.ui.Hsv
+import com.tickit.app.ui.Hsl
 import com.tickit.app.ui.theme.FavouriteColors
 import com.tickit.app.ui.theme.contentOn
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.EventRepeat
+import androidx.compose.material.icons.rounded.CalendarMonth
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
@@ -194,16 +197,16 @@ class Screenshots {
     @Test fun colourWheel() {
         FavouriteColors.preview(listOf(0xFF8BC34AL, 0xFF00897BL, 0xFFFF7043L, 0xFF5E35B1L, 0xFFF9A825L, 0xFFEC407AL))
         shot("colour_wheel") {
-            var hsv by remember { mutableStateOf(Hsv.of(Color(0xFF8BC34A))) }
+            var hsl by remember { mutableStateOf(Hsl(88f, 0.5f, 0.68f)) }
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
                 Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.padding(24.dp)) {
                     Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         Text("Edit list", style = MaterialTheme.typography.headlineSmall)
                         Row(
-                            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(hsv.toColor()).padding(horizontal = 14.dp, vertical = 10.dp),
-                        ) { Text("Garden", color = contentOn(hsv.toColor()), style = MaterialTheme.typography.titleMedium) }
-                        ColorWheel(hsv, { hsv = it }, Modifier.fillMaxWidth())
-                        FavouriteColorsRow(hsv.toColor()) { hsv = Hsv.of(it) }
+                            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(hsl.toColor()).padding(horizontal = 14.dp, vertical = 10.dp),
+                        ) { Text("Garden", color = contentOn(hsl.toColor()), style = MaterialTheme.typography.titleMedium) }
+                        ColorWheel(hsl, { hsl = it }, Modifier.fillMaxWidth())
+                        FavouriteColorsRow(hsl.toColor()) { hsl = Hsl.of(it) }
                     }
                 }
             }
@@ -214,4 +217,47 @@ class Screenshots {
         val vm = sampleVm()
         shot("progress") { HomeScreen(vm, {}, {}, { _, _, _ -> }, {}, startPage = 1) }
     }
+
+    private fun boxes(dark: Boolean) {
+        if (dark) paparazzi.unsafeUpdateConfig(DeviceConfig.PIXEL_6.copy(softButtons = false, nightMode = NightMode.NIGHT))
+        val vm = sampleVm()
+        val cur = vm.repo.data.value.currentTasks
+        val lists = vm.repo.data.value.visibleLists.filter { it.id != TodoData.MAIN_LIST_ID } +
+            TaskList(id = "pale", name = "Baby things", icon = "gift", customColor = 0xFFF3F6FFL) +
+            TaskList(id = "ink", name = "Work", icon = "work", customColor = 0xFF101114L)
+        val data = buildList {
+            add(com.tickit.app.ui.BoxData(TodoViewModel.ALL, "All tasks", androidx.compose.material.icons.Icons.Rounded.Star, Color(0xFFC2410C), cur, null, null))
+            lists.forEach { l ->
+                add(com.tickit.app.ui.BoxData(l.id, l.name, com.tickit.app.ui.Symbols.of(l.icon).icon, com.tickit.app.ui.theme.listColor(l),
+                    com.tickit.app.ui.tasksFor(l.id, cur).ifEmpty { listOf(Task(listId = l.id, title = "x"), Task(listId = l.id, title = "y", done = true)) }, null, l))
+            }
+        }
+        paparazzi.snapshot(if (dark) "boxes_dark" else "boxes") {
+            TickitTheme(AppTheme.TANGERINE, DarkStyle.CHARCOAL) {
+                Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            com.tickit.app.ui.PeriodCard("This week", androidx.compose.material.icons.Icons.Rounded.EventRepeat, com.tickit.app.ui.WeeklyColor,
+                                com.tickit.app.ui.tasksFor(TodoViewModel.WEEKLY, cur), "Starts again Monday", Modifier.weight(1f)) {}
+                            com.tickit.app.ui.PeriodCard("This month", androidx.compose.material.icons.Icons.Rounded.CalendarMonth, com.tickit.app.ui.MonthlyColor,
+                                com.tickit.app.ui.tasksFor(TodoViewModel.MONTHLY, cur), "Starts again on the 1st", Modifier.weight(1f)) {}
+                        }
+                        Text("YOUR LISTS", style = com.tickit.app.ui.theme.SectionLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        (data + listOf(null)).chunked(2).forEach { pair ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                pair.forEach { b ->
+                                    if (b == null) com.tickit.app.ui.NewListBox(Modifier.weight(1f)) {}
+                                    else com.tickit.app.ui.ListBox(b, Modifier.weight(1f), onClick = {}, onLongClick = null)
+                                }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test fun listBoxes() = boxes(false)
+    @Test fun listBoxesDark() = boxes(true)
 }

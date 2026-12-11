@@ -8,6 +8,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -38,12 +39,13 @@ import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.sin
 
-/** Hue / saturation / brightness of a colour. */
-data class Hsv(val h: Float, val s: Float, val v: Float) {
-    fun toColor(): Color = Color.hsv(h.coerceIn(0f, 360f), s.coerceIn(0f, 1f), v.coerceIn(0f, 1f))
+/** Hue / strength / lightness of a colour. Lightness 0 = black, 0.5 = full colour, 1 = white. */
+data class Hsl(val h: Float, val s: Float, val l: Float) {
+    fun toColor(): Color = Color.hsl(h.coerceIn(0f, 359.9f), s.coerceIn(0f, 1f), l.coerceIn(0f, 1f))
+    fun pure(): Color = Color.hsl(h.coerceIn(0f, 359.9f), s.coerceIn(0f, 1f), 0.5f)
 
     companion object {
-        fun of(c: Color): Hsv {
+        fun of(c: Color): Hsl {
             val mx = maxOf(c.red, c.green, c.blue)
             val mn = minOf(c.red, c.green, c.blue)
             val d = mx - mn
@@ -53,7 +55,9 @@ data class Hsv(val h: Float, val s: Float, val v: Float) {
                 mx == c.green -> 60f * ((c.blue - c.red) / d + 2f)
                 else -> 60f * ((c.red - c.green) / d + 4f)
             }.let { if (it < 0) it + 360f else it }
-            return Hsv(h, if (mx == 0f) 0f else d / mx, mx)
+            val l = (mx + mn) / 2f
+            val sat = if (d == 0f) 0f else d / (1f - kotlin.math.abs(2f * l - 1f))
+            return Hsl(h, sat.coerceIn(0f, 1f), l)
         }
     }
 }
@@ -61,63 +65,100 @@ data class Hsv(val h: Float, val s: Float, val v: Float) {
 fun Color.toArgbLong(): Long = toArgb().toLong() and 0xFFFFFFFFL
 
 /**
- * A round colour wheel: drag round for the colour, in and out for how strong,
- * plus a brightness slider underneath.
+ * A round colour wheel: drag round for the colour, in and out for how strong.
+ * Underneath, a slider from black, through the colour, to white.
  */
 @Composable
-fun ColorWheel(hsv: Hsv, onChange: (Hsv) -> Unit, modifier: Modifier = Modifier) {
-    val latest by rememberUpdatedState(hsv)
+fun ColorWheel(hsl: Hsl, onChange: (Hsl) -> Unit, modifier: Modifier = Modifier) {
+    val latest by rememberUpdatedState(hsl)
     val change by rememberUpdatedState(onChange)
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Canvas(
             Modifier
                 .size(200.dp)
                 .pointerInput(Unit) {
-                    fun pick(p: Offset) {
+                    fun pick(p: Offset, fresh: Boolean) {
                         val r = min(size.width, size.height) / 2f
                         val dx = p.x - size.width / 2f
                         val dy = p.y - size.height / 2f
                         var deg = Math.toDegrees(atan2(dy, dx).toDouble()).toFloat()
                         if (deg < 0) deg += 360f
                         val sat = (hypot(dx, dy) / r).coerceIn(0f, 1f)
-                        change(latest.copy(h = deg, s = sat, v = if (latest.v < 0.25f) 0.85f else latest.v))
+                        // Coming from black or white, jump back to the full colour so the wheel does something.
+                        val l = if (fresh && (latest.l < 0.12f || latest.l > 0.88f)) 0.5f else latest.l
+                        change(Hsl(deg, sat, l))
                     }
-                    detectTapGestures { pick(it) }
+                    detectTapGestures { pick(it, true) }
                 }
                 .pointerInput(Unit) {
-                    fun pick(p: Offset) {
+                    fun pick(p: Offset, fresh: Boolean) {
                         val r = min(size.width, size.height) / 2f
                         val dx = p.x - size.width / 2f
                         val dy = p.y - size.height / 2f
                         var deg = Math.toDegrees(atan2(dy, dx).toDouble()).toFloat()
                         if (deg < 0) deg += 360f
-                        change(latest.copy(h = deg, s = (hypot(dx, dy) / r).coerceIn(0f, 1f)))
+                        val l = if (fresh && (latest.l < 0.12f || latest.l > 0.88f)) 0.5f else latest.l
+                        change(Hsl(deg, (hypot(dx, dy) / r).coerceIn(0f, 1f), l))
                     }
-                    detectDragGestures(onDragStart = { pick(it) }) { ch, _ -> pick(ch.position) }
+                    detectDragGestures(onDragStart = { pick(it, true) }) { ch, _ -> pick(ch.position, false) }
                 },
         ) {
             val r = size.minDimension / 2f
-            val hues = (0..12).map { Color.hsv((it * 30f) % 360f, 1f, 1f) }
+            val hues = (0..12).map { Color.hsl((it * 30f) % 360f, 1f, 0.5f) }
             drawCircle(Brush.sweepGradient(hues, center), r)
-            drawCircle(Brush.radialGradient(listOf(Color.White, Color.White.copy(alpha = 0f)), center, r), r)
-            // Darken for the brightness setting.
-            drawCircle(Color.Black.copy(alpha = 1f - latest.v), r)
+            drawCircle(Brush.radialGradient(listOf(Color(0xFF808080), Color(0x00808080)), center, r), r)
+            // Show how dark or light the slider has made it.
+            if (latest.l < 0.5f) drawCircle(Color.Black.copy(alpha = (0.5f - latest.l) * 2f), r)
+            if (latest.l > 0.5f) drawCircle(Color.White.copy(alpha = (latest.l - 0.5f) * 2f), r)
+            drawCircle(Color.Black.copy(alpha = 0.12f), r, style = Stroke(1.dp.toPx()))
             // The handle.
             val a = Math.toRadians(latest.h.toDouble())
             val p = Offset(center.x + (cos(a) * latest.s * r).toFloat(), center.y + (sin(a) * latest.s * r).toFloat())
             drawCircle(latest.toColor(), 14.dp.toPx(), p)
             drawCircle(Color.White, 14.dp.toPx(), p, style = Stroke(3.dp.toPx()))
-            drawCircle(Color.Black.copy(alpha = 0.25f), 15.5.dp.toPx(), p, style = Stroke(1.dp.toPx()))
+            drawCircle(Color.Black.copy(alpha = 0.3f), 15.5.dp.toPx(), p, style = Stroke(1.dp.toPx()))
         }
-        Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Dark", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Slider(
-                value = hsv.v, onValueChange = { onChange(hsv.copy(v = it)) }, valueRange = 0.2f..1f,
-                colors = SliderDefaults.colors(thumbColor = hsv.toColor(), activeTrackColor = hsv.toColor()),
-                modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+        Spacer(Modifier.height(14.dp))
+        BlackWhiteSlider(hsl) { onChange(hsl.copy(l = it)) }
+    }
+}
+
+/** Black on the left, the full colour in the middle, white on the right. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BlackWhiteSlider(hsl: Hsl, onLightness: (Float) -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(18.dp)
+                    .clip(CircleShape)
+                    .background(Brush.horizontalGradient(listOf(Color.Black, hsl.pure(), Color.White)))
+                    .border(1.dp, Color.Black.copy(alpha = 0.15f), CircleShape),
             )
-            Text("Bright", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Slider(
+                value = hsl.l, onValueChange = onLightness, valueRange = 0f..1f,
+                colors = SliderDefaults.colors(
+                    thumbColor = hsl.toColor(),
+                    activeTrackColor = Color.Transparent, inactiveTrackColor = Color.Transparent,
+                    activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent,
+                ),
+                thumb = {
+                    Box(
+                        Modifier.size(28.dp).clip(CircleShape).background(hsl.toColor())
+                            .border(3.dp, Color.White, CircleShape)
+                            .border(4.dp, Color.Black.copy(alpha = 0.25f), CircleShape),
+                    )
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+            Text("Black", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.weight(1f))
+            Text("Full colour", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.clickable { onLightness(0.5f) })
+            Spacer(Modifier.weight(1f))
+            Text("White", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

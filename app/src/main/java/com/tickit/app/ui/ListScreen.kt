@@ -485,7 +485,7 @@ fun ListDialog(
                 AnimatedVisibility(wheelOpen) {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         ColorWheel(
-                            hsv = Hsv.of(chosen),
+                            hsl = Hsl.of(chosen),
                             onChange = { custom = it.toColor().toArgbLong() },
                             modifier = Modifier.fillMaxWidth(),
                         )

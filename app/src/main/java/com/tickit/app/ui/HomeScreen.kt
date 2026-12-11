@@ -53,6 +53,9 @@ import com.tickit.app.logic.Clashes
 import com.tickit.app.logic.Repeats
 import com.tickit.app.ui.theme.ListColors
 import com.tickit.app.ui.theme.listColor
+import androidx.compose.ui.graphics.Brush
+import com.tickit.app.ui.theme.deepenForWhite
+import androidx.compose.ui.graphics.luminance
 import com.tickit.app.ui.theme.SectionLabel
 import kotlinx.coroutines.launch
 import androidx.activity.compose.BackHandler
@@ -376,6 +379,24 @@ private fun HomeTabs(page: Int, offset: Float, onSelect: (Int) -> Unit) {
     }
 }
 
+/** How a coloured box is painted (UI Designer's recipe). */
+class BoxPaint(val brush: Brush, val base: Color, val on: Color, val border: Color?, val elevation: androidx.compose.ui.unit.Dp)
+
+@Composable
+fun boxPaint(c: Color): BoxPaint {
+    val dark = androidx.compose.foundation.isSystemInDarkTheme()
+    val start = if (dark) androidx.compose.ui.graphics.lerp(c, Color.Black, 0.12f) else c
+    val end = androidx.compose.ui.graphics.lerp(c, Color.Black, if (dark) 0.28f else 0.14f)
+    val on = com.tickit.app.ui.theme.contentOn(androidx.compose.ui.graphics.lerp(start, end, 0.5f))
+    val lum = c.luminance()
+    val needsEdge = (!dark && lum > 0.85f) || (dark && lum < 0.04f)
+    return BoxPaint(
+        Brush.linearGradient(listOf(start, end)), start, on,
+        if (needsEdge) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f) else null,
+        if (dark) 0.dp else 2.dp,
+    )
+}
+
 val WeeklyColor = Color(0xFF0E9594)
 val MonthlyColor = Color(0xFFBE185D)
 
@@ -392,21 +413,24 @@ fun PeriodCard(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.96f else 1f, spring(Spring.DampingRatioMediumBouncy), label = "press")
+    val paint = boxPaint(color)
+    val on = paint.on
     Surface(
         onClick = { onClick(origin) },
         interactionSource = interaction,
         shape = MaterialTheme.shapes.large,
-        color = color.copy(alpha = 0.12f),
+        color = paint.base, contentColor = on, shadowElevation = paint.elevation,
+        border = paint.border?.let { androidx.compose.foundation.BorderStroke(1.dp, it) },
         modifier = modifier.scale(scale).onGloballyPositioned { c ->
             val root = c.findRootCoordinates().size
             val centre = c.boundsInRoot().center
             if (root.width > 0 && root.height > 0) origin = TransformOrigin(centre.x / root.width, centre.y / root.height)
         },
     ) {
-        Column(Modifier.padding(12.dp)) {
+        Column(Modifier.background(paint.brush).padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(30.dp).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
-                    Icon(icon, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                Box(Modifier.size(30.dp).clip(CircleShape).background(on.copy(alpha = 0.2f)), contentAlignment = Alignment.Center) {
+                    Icon(icon, null, tint = on, modifier = Modifier.size(18.dp))
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -414,7 +438,7 @@ fun PeriodCard(
                     total > 0 && done == total,
                     enter = androidx.compose.animation.scaleIn(spring(Spring.DampingRatioMediumBouncy)) + androidx.compose.animation.fadeIn(),
                     exit = androidx.compose.animation.fadeOut(),
-                ) { Icon(Icons.Rounded.CheckCircle, "All done", tint = color, modifier = Modifier.size(20.dp)) }
+                ) { Icon(Icons.Rounded.CheckCircle, "All done", tint = on, modifier = Modifier.size(20.dp)) }
             }
             Spacer(Modifier.height(8.dp))
             val allDone = total > 0 && done == total
@@ -425,29 +449,29 @@ fun PeriodCard(
                     else -> "$done of $total ticked"
                 },
                 style = MaterialTheme.typography.bodyMedium, maxLines = 1,
-                color = if (allDone) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface,
+                color = if (allDone) on else on.copy(alpha = 0.85f),
                 fontWeight = if (allDone) androidx.compose.ui.text.font.FontWeight.Bold else null,
             )
             Spacer(Modifier.height(6.dp))
             LinearProgressIndicator(
-                progress = { progress }, color = color, trackColor = color.copy(alpha = 0.2f),
+                progress = { progress }, color = on, trackColor = on.copy(alpha = 0.25f),
                 strokeCap = StrokeCap.Round, drawStopIndicator = {},
                 modifier = Modifier.fillMaxWidth().height(6.dp),
             )
             Spacer(Modifier.height(6.dp))
-            Text(resetText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text(resetText, style = MaterialTheme.typography.labelSmall, color = on.copy(alpha = 0.7f), maxLines = 1)
         }
     }
 }
 
-private class BoxData(
+internal class BoxData(
     val key: String, val name: String, val icon: ImageVector, val color: Color,
     val tasks: List<Task>, val note: String?, val list: TaskList?,
 )
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ListBox(b: BoxData, modifier: Modifier, onClick: (TransformOrigin) -> Unit, onLongClick: (() -> Unit)?) {
+internal fun ListBox(b: BoxData, modifier: Modifier, onClick: (TransformOrigin) -> Unit, onLongClick: (() -> Unit)?) {
     var origin by remember { mutableStateOf(TransformOrigin.Center) }
     val left = b.tasks.count { !it.done }
     val done = b.tasks.count { it.done }
@@ -457,10 +481,13 @@ private fun ListBox(b: BoxData, modifier: Modifier, onClick: (TransformOrigin) -
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.95f else 1f, spring(Spring.DampingRatioMediumBouncy), label = "press")
     val haptic = LocalHapticFeedback.current
+    val paint = boxPaint(b.color)
+    val on = paint.on
     Surface(
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 1.dp,
+        color = paint.base, contentColor = on,
+        shadowElevation = paint.elevation,
+        border = paint.border?.let { androidx.compose.foundation.BorderStroke(1.dp, it) },
         modifier = modifier.height(132.dp).scale(scale).onGloballyPositioned { c ->
             val root = c.findRootCoordinates().size
             val centre = c.boundsInRoot().center
@@ -470,6 +497,7 @@ private fun ListBox(b: BoxData, modifier: Modifier, onClick: (TransformOrigin) -
         Column(
             Modifier
                 .fillMaxSize()
+                .background(paint.brush)
                 .combinedClickable(
                     interactionSource = interaction, indication = androidx.compose.foundation.LocalIndication.current,
                     onClick = { onClick(origin) },
@@ -478,13 +506,14 @@ private fun ListBox(b: BoxData, modifier: Modifier, onClick: (TransformOrigin) -
                 .padding(14.dp),
         ) {
             Row(verticalAlignment = Alignment.Top) {
-                Box(Modifier.size(42.dp).clip(CircleShape).background(b.color.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
-                    Icon(b.icon, null, tint = b.color, modifier = Modifier.size(24.dp))
+                Box(Modifier.size(42.dp).clip(CircleShape).background(on.copy(alpha = 0.2f)), contentAlignment = Alignment.Center) {
+                    Icon(b.icon, null, tint = on, modifier = Modifier.size(24.dp))
                 }
                 Spacer(Modifier.weight(1f))
                 if (left > 0) {
-                    Box(Modifier.clip(CircleShape).background(b.color).padding(horizontal = 9.dp, vertical = 2.dp)) {
-                        RollingNumber(left, MaterialTheme.typography.labelLarge, com.tickit.app.ui.theme.contentOn(b.color))
+                    Box(Modifier.clip(CircleShape).background(on).padding(horizontal = 9.dp, vertical = 2.dp)) {
+                        RollingNumber(left, MaterialTheme.typography.labelLarge,
+                            if (on == Color.White) b.color.deepenForWhite() else b.color)
                     }
                 }
                 // A little reward when a list is cleared.
@@ -492,21 +521,21 @@ private fun ListBox(b: BoxData, modifier: Modifier, onClick: (TransformOrigin) -
                     left == 0 && total > 0,
                     enter = androidx.compose.animation.scaleIn(spring(Spring.DampingRatioMediumBouncy)) + androidx.compose.animation.fadeIn(),
                     exit = androidx.compose.animation.fadeOut(),
-                ) { Icon(Icons.Rounded.CheckCircle, "All done", tint = b.color) }
+                ) { Icon(Icons.Rounded.CheckCircle, "All done", tint = on) }
             }
             Spacer(Modifier.weight(1f))
-            Text(b.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(b.name, style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 when {
                     total == 0 -> b.note ?: "Empty"
                     left == 0 -> "All done ✓"
                     else -> "$done of $total ticked"
                 },
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                style = MaterialTheme.typography.bodySmall, color = on.copy(alpha = 0.78f), maxLines = 1,
             )
             Spacer(Modifier.height(6.dp))
             LinearProgressIndicator(
-                progress = { progress }, color = b.color, trackColor = b.color.copy(alpha = 0.15f),
+                progress = { progress }, color = on, trackColor = on.copy(alpha = 0.25f),
                 strokeCap = StrokeCap.Round, drawStopIndicator = {},
                 modifier = Modifier.fillMaxWidth().height(4.dp),
             )
@@ -515,7 +544,7 @@ private fun ListBox(b: BoxData, modifier: Modifier, onClick: (TransformOrigin) -
 }
 
 @Composable
-private fun NewListBox(modifier: Modifier, onClick: () -> Unit) {
+internal fun NewListBox(modifier: Modifier, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = MaterialTheme.shapes.large,
