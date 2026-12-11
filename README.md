@@ -17,6 +17,7 @@ Whimsy Injector (animations) and Realtime Collaboration Engineer (phone-to-phone
 | **Home page** | Shows your **Top 5 to do** (overdue first, then most urgent), then a **box for each list**: All tasks and your own lists (House, Car, Shopping…), each **filled with the list's own colour** so you can spot it at a glance, with how many are left and a progress bar. Tap a box to open it; ← goes back. Long-press a list's box to rename it or change its symbol or colour. |
 | **This week / This month** | Two cards at the very top of the home page show your weekly and monthly jobs: "3 of 5 ticked", a progress bar, and when they start again. Tap one to open it. |
 | **Progress page** | Swipe left on the home page (or tap the **Progress** tab) to see: how many things you've ticked since Monday (a big ring), a bar for each day of the week, bars for weekly and monthly jobs, a bar for each list, and every job with steps. Back (or swiping right) returns to **Today**. |
+| **Look and feel** | A new logo (a tilted card with a bold tick breaking out of it, and a spark), a loading screen that draws the tick and slides in "Tickit" (tap to skip; skipped when the phone's animations are off), and a calm moving pattern behind every page that matches your colour theme: citrus slices (Tangerine), waves (Lagoon), leaves (Meadow), hearts (Berry) or clouds (Sky). The greeting changes with the time of day 🌅 ☀️ 🌙. |
 | **Coming up first** | Anything overdue, due today or due tomorrow is pushed to the top: first in the Top 5, and in its own *Coming up* section at the top of every list, soonest first. |
 | **Colours** | Tap the 🎨 palette on the home page to pick a theme: **Tangerine** (default), **Lagoon**, **Meadow**, **Berry** or **Sky**. In dark mode choose the background style too: **Charcoal** (clean grey, default), **Midnight** (deep navy) or **Black** (true black, saves battery on OLED screens like Samsung's). Lists can use any of 16 colours, or **any colour at all** from the **colour wheel** (drag round for the colour, in and out for how strong, and a **Black → colour → White** slider underneath; tap *Full colour* to go back to the middle). Tap **Save colour** to keep it in your **favourite colours** underneath; tap a favourite to use it, press and hold to remove it. All colour pairs meet WCAG AA contrast. |
 | **Jobs that grow** | Started a job and found it's bigger than it looked (say, replacing a part and finding something else is broken)? Press and hold the task and tap **Found more to do**, then type each new job on its own line. The task gets **steps** with a progress bar ("2/4 steps") and a **More to do** label; new steps are marked *Found later*. Tap "2/4 steps" on the card to see and tick the steps. **I've started this** marks a job as *Started*. Ticking a job with steps still open asks "Tick them all off too?"; ticking the last step offers to tick off the job. Steps can also be added, edited, ticked or removed on the edit page. |
@@ -56,6 +57,7 @@ Settings → Apps → Tickit.
 | 1.5 | Jobs that grow: "Found more to do", steps with progress, Started / More to do labels. Colour wheel for list colours, with saved favourite colours |
 | 1.6 | This week / This month cards at the top of the home page. New Progress page: swipe left from Today. Top 5 rows no longer swipe (so the page swipe works); tap the circle to tick |
 | 1.7 | List boxes and the This week / This month cards are filled with their own colour. Colour wheel has a Black-to-White slider |
+| 1.8 | New logo, loading screen with a tick that draws itself, themed moving backgrounds, time-of-day greeting |
 
 ### Permissions it asks for
 - **Notifications**: for reminders.
@@ -70,6 +72,8 @@ Settings → Apps → Tickit.
 ![Jobs that grow and the colour wheel](screenshots/1.5_steps_and_colour_wheel.png)
 ![Weekly and monthly at the top, and the Progress page](screenshots/1.6_top_cards_and_progress.png)
 ![Coloured list boxes and the black-to-white slider](screenshots/1.7_coloured_boxes_and_slider.png)
+![New logo and loading screen](screenshots/1.8_logo_and_loading.png)
+![Themed backgrounds](screenshots/1.8_themed_backgrounds.png)
 
 ## Tests
 

@@ -1,3 +1,4 @@
 <resources>
     <color name="bg">#121212</color>
+    <color name="splash_bg">#1A1210</color>
 </resources>

@@ -2,4 +2,5 @@
     <color name="bg">#FFF8F4</color>
     <color name="brand">#C2410C</color>
     <color name="brand_end">#C2255C</color>
+    <color name="splash_bg">#C2410C</color>
 </resources>

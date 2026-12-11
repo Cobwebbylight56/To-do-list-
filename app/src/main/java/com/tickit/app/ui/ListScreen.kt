@@ -164,8 +164,9 @@ fun ListScreen(
     JobDialogs(jobs)
 
     Box(Modifier.fillMaxSize()) {
+        Backdrop {
         Scaffold(
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = androidx.compose.ui.graphics.Color.Transparent,
             snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
                 TopAppBar(
@@ -180,7 +181,7 @@ fun ListScreen(
                     actions = {
                         if (info.list != null) IconButton(onClick = { editList = true }) { Icon(Icons.Rounded.Edit, "Edit list") }
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background.copy(alpha = 0.88f)),
                 )
             },
             floatingActionButton = {
@@ -308,6 +309,7 @@ fun ListScreen(
                     }
                 }
             }
+        }
         }
         AnimatedVisibility(celebrating, enter = fadeIn(), exit = fadeOut()) {
             Confetti(Modifier.fillMaxSize())

@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import com.tickit.app.R
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.tickit.app.ui.ColorWheel
@@ -260,4 +261,23 @@ class Screenshots {
 
     @Test fun listBoxes() = boxes(false)
     @Test fun listBoxesDark() = boxes(true)
+
+    @Test fun intro1() = shot("intro_1") { com.tickit.app.ui.IntroScreen(0.3f) }
+    @Test fun intro2() = shot("intro_2") { com.tickit.app.ui.IntroScreen(0.52f) }
+    @Test fun intro3() = shot("intro_3") { com.tickit.app.ui.IntroScreen(0.74f) }
+
+    @Test fun appIcon() {
+        shot("app_icon") {
+            Box(Modifier.fillMaxSize().background(Color(0xFFEDE7E3)), contentAlignment = Alignment.Center) {
+                Row(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
+                    listOf(androidx.compose.foundation.shape.CircleShape, androidx.compose.foundation.shape.RoundedCornerShape(30)).forEach { shape ->
+                        Box(Modifier.size(150.dp).clip(shape)) {
+                            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.ic_launcher_background), null, Modifier.fillMaxSize())
+                            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.ic_launcher_foreground), null, Modifier.fillMaxSize())
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

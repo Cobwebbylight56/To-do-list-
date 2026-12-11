@@ -354,7 +354,7 @@ fun HeroCard(title: String, left: Int, doneToday: Int, now: Long, colors: List<C
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("${Format.greeting(now)} 👋", color = Color.White.copy(alpha = 0.92f), style = MaterialTheme.typography.bodyMedium)
+                Text("${Format.greeting(now)} ${Format.greetingEmoji(now)}", color = Color.White.copy(alpha = 0.92f), style = MaterialTheme.typography.bodyMedium)
                 Text(title, color = Color.White, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(4.dp))
                 val line = MaterialTheme.typography.bodyMedium

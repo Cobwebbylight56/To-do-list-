@@ -112,8 +112,9 @@ fun TaskEditorScreen(
     }
     BackHandler { back() }
 
+    Backdrop {
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         topBar = {
             TopAppBar(
                 title = { Text(if (existing == null) "New task" else "Edit task") },
@@ -126,7 +127,7 @@ fun TaskEditorScreen(
                         Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Done")
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
             )
         },
         bottomBar = {
@@ -322,6 +323,7 @@ fun TaskEditorScreen(
             )
 
         }
+    }
     }
 
     if (askDiscard) {

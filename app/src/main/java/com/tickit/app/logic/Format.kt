@@ -48,6 +48,12 @@ object Format {
         else -> "Good evening"
     }
 
+    fun greetingEmoji(now: Long = System.currentTimeMillis()): String = when (cal(now).get(Calendar.HOUR_OF_DAY)) {
+        in 5..11 -> "🌅"
+        in 12..17 -> "☀️"
+        else -> "🌙"
+    }
+
     fun reminderLabel(minutes: Int?): String = when (minutes) {
         null -> "No reminder"
         0 -> "At due time"

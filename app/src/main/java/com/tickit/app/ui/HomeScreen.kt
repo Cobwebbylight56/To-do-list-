@@ -151,13 +151,14 @@ fun HomeScreen(
     LaunchedEffect(pager.currentPage) { if (pager.currentPage == 1 && !hintSeen) dismissHint() }
     BackHandler(enabled = pager.currentPage == 1) { scope.launch { pager.animateScrollToPage(0) } }
 
+    Backdrop {
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = { Text("Tickit", style = MaterialTheme.typography.titleLarge) },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
                 actions = {
                     IconButton(onClick = { themeDialog = true }) { Icon(Icons.Rounded.Palette, "Colours") }
                     IconButton(onClick = onOpenSync) { Icon(Icons.Rounded.SwapHoriz, "Sync with another phone") }
@@ -255,8 +256,12 @@ fun HomeScreen(
             if (top5.isEmpty()) {
                 item(key = "top-empty") {
                     Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface) {
-                        Text("Nothing waiting. Add something above, or enjoy the free time! 🌿",
-                            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp))
+                        Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(com.tickit.app.ui.theme.LocalAppTheme.current.emoji, style = MaterialTheme.typography.displaySmall)
+                            Spacer(Modifier.height(6.dp))
+                            Text("All clear! Enjoy your day.", style = MaterialTheme.typography.titleMedium)
+                            Text("Add something above when it comes up.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
@@ -326,6 +331,7 @@ fun HomeScreen(
         }
       }
     }
+    }
 
     if (themeDialog) ThemePicker(onDismiss = { themeDialog = false })
 
@@ -353,7 +359,7 @@ private fun HomeTabs(page: Int, offset: Float, onSelect: (Int) -> Unit) {
     val titles = listOf("Today" to Icons.Rounded.Today, "Progress" to Icons.Rounded.BarChart)
     TabRow(
         selectedTabIndex = page,
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Transparent,
         indicator = { positions ->
             if (positions.size == 2) {
                 val pos = (page + offset).coerceIn(0f, 1f)

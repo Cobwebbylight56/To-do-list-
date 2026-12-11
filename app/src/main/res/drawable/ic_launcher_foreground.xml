@@ -1,13 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- A tilted white card with a bold tick breaking out of it, and a little spark. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- white rounded card with a big tick -->
-    <path android:fillColor="#33FFFFFF"
-        android:pathData="M38,34h38a6,6 0,0 1,6 6v34a6,6 0,0 1,-6 6h-38a6,6 0,0 1,-6 -6v-34a6,6 0,0 1,6 -6z" />
-    <path android:fillColor="#FFFFFFFF"
-        android:pathData="M34,30h38a6,6 0,0 1,6 6v34a6,6 0,0 1,-6 6h-38a6,6 0,0 1,-6 -6v-34a6,6 0,0 1,6 -6z" />
-    <path android:strokeColor="#FFC2410C" android:strokeWidth="6"
+    <group android:rotation="-6" android:pivotX="52" android:pivotY="56">
+        <path android:fillColor="#33000000"
+            android:pathData="M44,40h20a9,9 0,0 1,9 9v20a9,9 0,0 1,-9 9h-20a9,9 0,0 1,-9 -9v-20a9,9 0,0 1,9 -9z" />
+        <path android:fillColor="#FFFFFFFF"
+            android:pathData="M42,37h20a9,9 0,0 1,9 9v20a9,9 0,0 1,-9 9h-20a9,9 0,0 1,-9 -9v-20a9,9 0,0 1,9 -9z" />
+    </group>
+    <!-- tick: white halo, then orange on top -->
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="11"
         android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M41,53l8,8l16,-17" />
+        android:pathData="M40,56L50,66L77,34" />
+    <path android:strokeColor="#FFC2410C" android:strokeWidth="7"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M40,56L50,66L77,34" />
+    <!-- spark -->
+    <path android:fillColor="#FFFFE066"
+        android:pathData="M34,25L35.27,29.73L40,31L35.27,32.27L34,37L32.73,32.27L28,31L32.73,29.73Z" />
+    <path android:fillColor="#CCFFFFFF"
+        android:pathData="M78.5,46a1.5,1.5 0,1 0,3 0a1.5,1.5 0,1 0,-3 0z" />
 </vector>

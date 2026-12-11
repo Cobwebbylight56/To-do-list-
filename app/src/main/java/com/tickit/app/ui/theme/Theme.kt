@@ -228,6 +228,8 @@ val LocalHeroColors = staticCompositionLocalOf { AppTheme.TANGERINE.heroLight }
 
 /** True when the phone's "remove animations" setting is on: looping animations then stay still. */
 val LocalReduceMotion = staticCompositionLocalOf { false }
+val LocalAppTheme = staticCompositionLocalOf { AppTheme.TANGERINE }
+val LocalDarkStyle = staticCompositionLocalOf { DarkStyle.CHARCOAL }
 
 private val AppTypography = Typography().run {
     copy(
@@ -260,6 +262,8 @@ fun TickitTheme(theme: AppTheme = AppTheme.TANGERINE, darkStyle: DarkStyle = Dar
     CompositionLocalProvider(
         LocalHeroColors provides if (dark) theme.heroDark(darkStyle) else theme.heroLight,
         LocalReduceMotion provides reduce,
+        LocalAppTheme provides theme,
+        LocalDarkStyle provides darkStyle,
     ) {
         MaterialTheme(
             colorScheme = if (dark) theme.dark(darkStyle) else theme.light,

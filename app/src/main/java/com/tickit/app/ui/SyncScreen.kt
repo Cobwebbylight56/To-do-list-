@@ -57,13 +57,14 @@ fun SyncScreen(vm: TodoViewModel, onBack: () -> Unit) {
 
     DisposableEffect(Unit) { onDispose { vm.sync.stop() } }
 
+    Backdrop {
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         topBar = {
             TopAppBar(
                 title = { Text("Sync with another phone") },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
             )
         },
     ) { pad ->
@@ -173,6 +174,7 @@ fun SyncScreen(vm: TodoViewModel, onBack: () -> Unit) {
                 textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
             )
         }
+    }
     }
 }
 

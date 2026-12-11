@@ -8,6 +8,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -36,7 +40,9 @@ class MainActivity : ComponentActivity() {
     private val openTaskId = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
+        val firstStart = savedInstanceState == null
         enableEdgeToEdge()
         openTaskId.value = intent?.getStringExtra(EXTRA_TASK_ID)
         setContent {
@@ -71,6 +77,10 @@ class MainActivity : ComponentActivity() {
                 }
 
                 BackHandler(enabled = screen == "sync" || screen == "list") { screen = "home" }
+                // The welcome animation plays once on a fresh start, never with animations turned off.
+                val reduceMotion = com.tickit.app.ui.theme.LocalReduceMotion.current
+                var showIntro by rememberSaveable { mutableStateOf(firstStart && !reduceMotion) }
+                Box(Modifier.fillMaxSize()) {
                 AnimatedContent(
                     targetState = screen,
                     transitionSpec = {
@@ -126,6 +136,8 @@ class MainActivity : ComponentActivity() {
                             onOpenSync = { screen = "sync" },
                         )
                     }
+                }
+                if (showIntro) IntroOverlay(onDone = { showIntro = false })
                 }
             }
         }
