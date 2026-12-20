@@ -287,9 +287,13 @@ fun AutoSyncCard(
                     }
                 }
             }
+            Spacer(Modifier.height(10.dp))
             if (state is com.tickit.app.sync.AutoState.Blocked) {
-                Spacer(Modifier.height(8.dp))
                 FilledTonalButton(onClick = onFixPermissions) { Text("Fix it") }
+            } else if (autoOn) {
+                Button(onClick = { vm.autoSync?.syncNow() }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Rounded.Sync, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Sync now")
+                }
             }
             Spacer(Modifier.height(8.dp))
             SwitchLine("Keep in sync automatically", "Update each other whenever the phones are near", autoOn) {

@@ -98,8 +98,30 @@ class AutoSync(context: Context, private val repo: TodoRepository) {
 
     /** Call when the app comes on screen ([visible] = true) or goes away. */
     fun setForeground(visible: Boolean) {
+        val opened = visible && !foreground
         foreground = visible
         refresh()
+        // Coming back to the app: check the link is alive and catch up straight away.
+        if (opened) main.postDelayed({ syncNow() }, 500)
+    }
+
+    /**
+     * The refresh button: if connected, check the link and send everything again; if not,
+     * start looking for the other phone right now (no waiting for the battery-saving timer).
+     */
+    fun syncNow() = main.post {
+        if (!running) { refresh(); return@post }
+        val id = connectedId
+        if (id != null && peerVerified) {
+            lastSentFingerprint = null
+            ping(id)
+            sendData()
+        } else if (id == null) {
+            failures = 0
+            client.stopAdvertising(); client.stopDiscovery()
+            advertising = false; discovering = false; dialing = null
+            look()
+        }
     }
 
     /** Re-checks whether syncing should run (after pairing, toggles, permissions, Bluetooth). */
@@ -231,26 +253,50 @@ class AutoSync(context: Context, private val repo: TodoRepository) {
             }
         }
 
-        override fun onDisconnected(endpointId: String) {
-            if (endpointId != connectedId) return
-            connectedId = null
-            resetHandshake()
-            if (running) { _state.value = AutoState.Looking; main.postDelayed({ look() }, 2_000L) }
+        override fun onDisconnected(endpointId: String) = dropped(endpointId)
+    }
+
+    /**
+     * Treats the link as gone (e.g. a send failed): forget it and start looking again,
+     * so a phone can never sit there "connected" to nothing.
+     */
+    private fun dropped(endpointId: String) {
+        if (endpointId != connectedId) return
+        runCatching { client.disconnectFromEndpoint(endpointId) }
+        connectedId = null
+        resetHandshake()
+        main.removeCallbacks(heartbeat)
+        if (running) { _state.value = AutoState.Looking; main.postDelayed({ look() }, 1_000L) }
+    }
+
+    /** Every 20 s while connected, a tiny "still there?" message; if it can't be sent, the link is dead. */
+    private val heartbeat = object : Runnable {
+        override fun run() {
+            val id = connectedId ?: return
+            ping(id)
+            main.postDelayed(this, 20_000L)
         }
     }
+
+    private fun ping(id: String) = sendControl(id, Control("ping", PairStore.myId))
 
     private fun nonceForThisConnection(): String = myNonce ?: SyncWire.nonce().also { myNonce = it }
 
     private fun resetHandshake() {
         authToken = null; myNonce = null; theirNonce = null; peerVerified = false
-        dataSentPayload = null; lastSentFingerprint = null
+        dataSentPayload = null; lastSentFingerprint = null; pendingData = null
     }
 
     private fun sendControl(endpointId: String, c: Control) {
         client.sendPayload(endpointId, Payload.fromBytes(json.encodeToString(Control.serializer(), c).toByteArray()))
+            .addOnFailureListener { dropped(endpointId) }
     }
 
+    /** A list that arrived a moment before the other phone's key check; used once the check passes. */
+    private var pendingData: SyncEnvelope? = null
+
     private fun failAuth(endpointId: String) {
+        main.removeCallbacks(heartbeat)
         client.disconnectFromEndpoint(endpointId)
         connectedId = null
         resetHandshake()
@@ -262,18 +308,35 @@ class AutoSync(context: Context, private val repo: TodoRepository) {
             when (payload.type) {
                 Payload.Type.BYTES -> onControl(endpointId, payload.asBytes() ?: return)
                 Payload.Type.STREAM -> {
-                    if (!peerVerified) { failAuth(endpointId); return }
+                    if (endpointId != connectedId) return
                     val stream = payload.asStream()?.asInputStream() ?: return
                     Thread {
                         val env = runCatching { SyncWire.decode(stream.readBytes()) }.getOrNull()
-                        main.post { if (env != null) onData(endpointId, env) }
+                        main.post {
+                            when {
+                                env == null || endpointId != connectedId -> Unit
+                                // Messages can overtake each other; hold it until the key check is done.
+                                !peerVerified -> pendingData = env
+                                else -> onData(endpointId, env)
+                            }
+                        }
                     }.start()
                 }
                 else -> Unit
             }
         }
 
-        override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) = Unit
+        override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) {
+            if (update.payloadId != dataSentPayload) return
+            when (update.status) {
+                // Didn't arrive: make sure the next change (or refresh) sends everything again.
+                PayloadTransferUpdate.Status.FAILURE, PayloadTransferUpdate.Status.CANCELED -> {
+                    lastSentFingerprint = null
+                    dropped(endpointId)
+                }
+                else -> Unit
+            }
+        }
     }
 
     private fun onControl(endpointId: String, bytes: ByteArray) {
@@ -294,8 +357,14 @@ class AutoSync(context: Context, private val repo: TodoRepository) {
                 if (!SyncWire.macOk(expected, c.mac)) return failAuth(endpointId)
                 peerVerified = true
                 _state.value = AutoState.Connected(partner.name)
+                main.removeCallbacks(heartbeat)
+                main.postDelayed(heartbeat, 20_000L)
+                pendingData?.let { pendingData = null; onData(endpointId, it) }
                 sendData()
             }
+            // The other phone saved what we sent.
+            "got" -> if (peerVerified) PairStore.markSynced()
+            "ping" -> Unit
         }
     }
 
@@ -310,7 +379,9 @@ class AutoSync(context: Context, private val repo: TodoRepository) {
         if (fp == lastSentFingerprint) return
         lastSentFingerprint = fp
         val bytes = SyncWire.encode(SyncEnvelope(deviceId = PairStore.myId, name = android.os.Build.MODEL, data = data))
-        client.sendPayload(id, Payload.fromStream(ByteArrayInputStream(bytes)))
+        val payload = Payload.fromStream(ByteArrayInputStream(bytes))
+        dataSentPayload = payload.id
+        client.sendPayload(id, payload).addOnFailureListener { lastSentFingerprint = null; dropped(id) }
     }
 
     private fun onData(endpointId: String, env: SyncEnvelope) {
@@ -319,6 +390,7 @@ class AutoSync(context: Context, private val repo: TodoRepository) {
         receiving = true
         val summary = try { repo.mergeIn(env.data) } finally { receiving = false }
         PairStore.markSynced()
+        sendControl(endpointId, Control("got", PairStore.myId))
         _lastResult.value = SyncNote(
             partner.name, summary.added, summary.changed,
             if (summary.added == 0 && summary.changed == 0) "Up to date" else listOfNotNull(

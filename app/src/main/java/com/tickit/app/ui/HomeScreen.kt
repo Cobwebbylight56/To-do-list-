@@ -58,6 +58,7 @@ import com.tickit.app.ui.theme.deepenForWhite
 import androidx.compose.ui.graphics.luminance
 import com.tickit.app.ui.theme.SectionLabel
 import kotlinx.coroutines.launch
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -176,6 +177,28 @@ fun HomeScreen(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
                 actions = {
                     IconButton(onClick = { themeDialog = true }) { Icon(Icons.Rounded.Palette, "Colours") }
+                    if (paired != null) {
+                        // Refresh: sync with the paired phone now.
+                        val spin = remember { androidx.compose.animation.core.Animatable(0f) }
+                        IconButton(onClick = {
+                            vm.autoSync?.syncNow()
+                            scope.launch { spin.snapTo(0f); spin.animateTo(360f, androidx.compose.animation.core.tween(700)) }
+                            scope.launch {
+                                snackbar.currentSnackbarData?.dismiss()
+                                snackbar.showSnackbar(
+                                    when (val s = autoState) {
+                                        is com.tickit.app.sync.AutoState.Connected -> "Syncing with ${s.name}…"
+                                        is com.tickit.app.sync.AutoState.Blocked -> "Can't sync: ${s.why}"
+                                        com.tickit.app.sync.AutoState.Off -> "Automatic sync is off - turn it on in Sync (⇄)"
+                                        else -> "Looking for ${paired?.name}… keep the phones close"
+                                    },
+                                    duration = SnackbarDuration.Short,
+                                )
+                            }
+                        }) {
+                            Icon(Icons.Rounded.Sync, "Sync now", Modifier.graphicsLayer { rotationZ = -spin.value })
+                        }
+                    }
                     IconButton(onClick = onOpenSync) {
                         // Green dot = connected to the paired phone; grey = paired, waiting for it.
                         BadgedBox(badge = {

@@ -54,9 +54,13 @@ class NearbySync(context: Context, private val repo: TodoRepository, private val
     private var outgoingPayloadId: Long? = null
     private val myPairKey = PairStore.newKey()
 
+    /** True only while the code-pairing flow is using Nearby, so tidying up never cuts the automatic link. */
+    private var active = false
+
     fun makeVisible() {
         auto?.pause()
         stop()
+        active = true
         _state.value = SyncState.Waiting
         client.startAdvertising(
             myName, SERVICE_ID, lifecycle,
@@ -67,6 +71,7 @@ class NearbySync(context: Context, private val repo: TodoRepository, private val
     fun findPhones() {
         auto?.pause()
         stop()
+        active = true
         _state.value = SyncState.Searching(emptyList())
         client.startDiscovery(
             SERVICE_ID, discovery,
@@ -91,9 +96,12 @@ class NearbySync(context: Context, private val repo: TodoRepository, private val
     }
 
     fun stop() {
-        client.stopAdvertising()
-        client.stopDiscovery()
-        client.stopAllEndpoints()
+        if (active) {
+            client.stopAdvertising()
+            client.stopDiscovery()
+            client.stopAllEndpoints()
+            active = false
+        }
         sent = false
         received = null
         outgoingPayloadId = null
@@ -101,9 +109,10 @@ class NearbySync(context: Context, private val repo: TodoRepository, private val
     }
 
     fun reset() {
+        val wasActive = active
         stop()
         _state.value = SyncState.Idle
-        auto?.resume()
+        if (wasActive) auto?.resume()
     }
 
     private fun fail(msg: String) {
@@ -197,7 +206,7 @@ class NearbySync(context: Context, private val repo: TodoRepository, private val
         sent = false
         received = null
         // Hand Nearby back to automatic syncing once this phone has hung up.
-        main.postDelayed({ auto?.resume() }, 2500)
+        main.postDelayed({ if (active) { active = false; client.stopAdvertising(); client.stopDiscovery(); auto?.resume() } }, 2500)
     }
 
     companion object {
