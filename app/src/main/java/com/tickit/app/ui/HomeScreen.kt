@@ -74,13 +74,37 @@ fun HomeScreen(
     onNew: (title: String, listId: String, repeat: Repeat) -> Unit,
     onOpenSync: () -> Unit,
     startPage: Int = 0,
+    previewRefreshing: Boolean = false,
 ) {
     val data by vm.repo.data.collectAsStateWithLifecycle()
     val now by vm.now.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val view = LocalView.current
     val snackbar = remember { SnackbarHostState() }
+    var refreshing by remember { mutableStateOf(previewRefreshing) }
     val scope = rememberCoroutineScope()
+    // Pull down (or the ↻ button): catch up on weekly/monthly resets and sync with the paired phone.
+    fun refreshNow() {
+        vm.repo.refreshRepeating()
+        val partner = com.tickit.app.sync.PairStore.partner.value
+        vm.autoSync?.syncNow()
+        scope.launch {
+            refreshing = true
+            kotlinx.coroutines.delay(1_100)
+            refreshing = false
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(
+                if (partner == null) "All up to date" else when (val s = vm.autoSync?.state?.value) {
+                    null -> "All up to date"
+                    is com.tickit.app.sync.AutoState.Connected -> "Synced with ${s.name} ✓"
+                    is com.tickit.app.sync.AutoState.Blocked -> "Can't sync: ${s.why}"
+                    com.tickit.app.sync.AutoState.Off -> "Automatic sync is off - turn it on in Sync (⇄)"
+                    else -> "Looking for ${partner.name}… open Tickit on it too"
+                },
+                duration = SnackbarDuration.Short,
+            )
+        }
+    }
 
     val current = data.currentTasks
     val lists = remember(data) { data.visibleLists.filter { it.id != TodoData.MAIN_LIST_ID } }
@@ -181,20 +205,8 @@ fun HomeScreen(
                         // Refresh: sync with the paired phone now.
                         val spin = remember { androidx.compose.animation.core.Animatable(0f) }
                         IconButton(onClick = {
-                            vm.autoSync?.syncNow()
+                            refreshNow()
                             scope.launch { spin.snapTo(0f); spin.animateTo(360f, androidx.compose.animation.core.tween(700)) }
-                            scope.launch {
-                                snackbar.currentSnackbarData?.dismiss()
-                                snackbar.showSnackbar(
-                                    when (val s = autoState) {
-                                        is com.tickit.app.sync.AutoState.Connected -> "Syncing with ${s.name}…"
-                                        is com.tickit.app.sync.AutoState.Blocked -> "Can't sync: ${s.why}"
-                                        com.tickit.app.sync.AutoState.Off -> "Automatic sync is off - turn it on in Sync (⇄)"
-                                        else -> "Looking for ${paired?.name}… keep the phones close"
-                                    },
-                                    duration = SnackbarDuration.Short,
-                                )
-                            }
                         }) {
                             Icon(Icons.Rounded.Sync, "Sync now", Modifier.graphicsLayer { rotationZ = -spin.value })
                         }
@@ -247,6 +259,9 @@ fun HomeScreen(
                 onOpenView = onOpenView, onOpenTask = { vm.repo.markChecked(it.id); onEdit(it) },
             )
         } else
+        androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+            isRefreshing = refreshing, onRefresh = { refreshNow() }, modifier = Modifier.fillMaxSize(),
+        ) {
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = pad.calculateBottomPadding() + 96.dp),
@@ -376,6 +391,7 @@ fun HomeScreen(
                     }
                 }
             }
+        }
         }
         }
       }

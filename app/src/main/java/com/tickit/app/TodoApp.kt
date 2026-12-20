@@ -27,7 +27,6 @@ class TodoApp : Application() {
         repo.onChanged = { scheduler.syncAll(it.tasks); if (autoSyncMade) autoSync.localChanged() }
         scheduler.syncAll(repo.data.value.tasks)
         NudgeWorker.schedule(this)
-        com.tickit.app.sync.SyncService.startIfWanted(this)
     }
 
     companion object {

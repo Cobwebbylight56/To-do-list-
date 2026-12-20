@@ -29,8 +29,6 @@ object PairStore {
     val partner: StateFlow<Partner?> = _partner.asStateFlow()
     private val _autoSync = MutableStateFlow(true)
     val autoSync: StateFlow<Boolean> = _autoSync.asStateFlow()
-    private val _background = MutableStateFlow(true)
-    val background: StateFlow<Boolean> = _background.asStateFlow()
     private val _lastSync = MutableStateFlow(0L)
     val lastSync: StateFlow<Long> = _lastSync.asStateFlow()
 
@@ -47,7 +45,6 @@ object PairStore {
         val key = prefs.getString("pair_key", null)
         _partner.value = if (id != null && key != null) Partner(id, prefs.getString("partner_name", "the other phone")!!, key) else null
         _autoSync.value = prefs.getBoolean("auto_sync", true)
-        _background.value = prefs.getBoolean("background_sync", true)
         _lastSync.value = prefs.getLong("last_sync", 0L)
     }
 
@@ -67,7 +64,6 @@ object PairStore {
     }
 
     fun setAutoSync(on: Boolean) { prefs.edit().putBoolean("auto_sync", on).apply(); _autoSync.value = on }
-    fun setBackground(on: Boolean) { prefs.edit().putBoolean("background_sync", on).apply(); _background.value = on }
     fun markSynced(at: Long = System.currentTimeMillis()) {
         if (::prefs.isInitialized) prefs.edit().putLong("last_sync", at).apply()
         _lastSync.value = at

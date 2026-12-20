@@ -75,7 +75,7 @@ fun SyncScreen(vm: TodoViewModel, onBack: () -> Unit) {
             Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            partner?.let { p -> AutoSyncCard(vm, p, onFixPermissions = { withPermissions { vm.autoSync?.refresh(); com.tickit.app.sync.SyncService.startIfWanted(context) } }) }
+            partner?.let { p -> AutoSyncCard(vm, p, onFixPermissions = { withPermissions { vm.autoSync?.refresh() } }) }
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.primaryContainer) {
                 Column(Modifier.fillMaxWidth().padding(20.dp)) {
                     Text(if (partner == null) "Pair your phones" else "Sync now with a code",
@@ -252,7 +252,6 @@ fun AutoSyncCard(
     val note by (vm.autoSync?.lastResult ?: remember { kotlinx.coroutines.flow.MutableStateFlow(previewNote) }).collectAsState()
     val last by com.tickit.app.sync.PairStore.lastSync.collectAsState()
     val autoOn by com.tickit.app.sync.PairStore.autoSync.collectAsState()
-    val bgOn by com.tickit.app.sync.PairStore.background.collectAsState()
     val now by vm.now.collectAsState()
     var askUnpair by remember { mutableStateOf(false) }
     val connected = state is com.tickit.app.sync.AutoState.Connected
@@ -272,7 +271,7 @@ fun AutoSyncCard(
                     Text(
                         when (val s = state) {
                             is com.tickit.app.sync.AutoState.Connected -> "Connected · changes go across by themselves"
-                            com.tickit.app.sync.AutoState.Looking -> "Will update when it's nearby"
+                            com.tickit.app.sync.AutoState.Looking -> "Looking · open Tickit on ${partner.name} too"
                             is com.tickit.app.sync.AutoState.Blocked -> s.why
                             com.tickit.app.sync.AutoState.Off -> if (autoOn) "Starting…" else "Automatic sync is off"
                         },
@@ -297,23 +296,18 @@ fun AutoSyncCard(
             }
             Spacer(Modifier.height(8.dp))
             SwitchLine("Keep in sync automatically", "Update each other whenever the phones are near", autoOn) {
-                com.tickit.app.sync.PairStore.setAutoSync(it); vm.autoSync?.refresh(); com.tickit.app.sync.SyncService.startIfWanted(context)
+                com.tickit.app.sync.PairStore.setAutoSync(it); vm.autoSync?.refresh()
             }
-            SwitchLine("Even when Tickit is closed", "Shows a quiet notification while it's on", bgOn && autoOn, enabled = autoOn) {
-                com.tickit.app.sync.PairStore.setBackground(it); vm.autoSync?.refresh(); com.tickit.app.sync.SyncService.startIfWanted(context)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.BatteryFull, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "Battery saver: syncing only runs while Tickit is open, and switches off the moment you leave.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f).padding(vertical = 6.dp),
+                )
             }
-            Text(
-                "Tip for Samsung: so syncing isn't stopped to save battery, set Settings › Apps › Tickit › Battery to Unrestricted.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 6.dp),
-            )
             Row {
-                TextButton(onClick = {
-                    runCatching {
-                        context.startActivity(android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                            android.net.Uri.parse("package:${context.packageName}")))
-                    }
-                }) { Text("Allow in battery settings") }
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = { askUnpair = true }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Unpair") }
             }
@@ -328,7 +322,6 @@ fun AutoSyncCard(
                 TextButton(onClick = {
                     askUnpair = false
                     vm.autoSync?.unpair() ?: com.tickit.app.sync.PairStore.unpair()
-                    com.tickit.app.sync.SyncService.startIfWanted(context)
                 }) { Text("Unpair") }
             },
             dismissButton = { TextButton(onClick = { askUnpair = false }) { Text("Keep") } },

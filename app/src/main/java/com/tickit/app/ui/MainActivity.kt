@@ -145,9 +145,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        // While Tickit is on screen, look for the paired phone all the time.
+        // Syncing only runs while Tickit is on screen; it all switches off in onStop.
         (application as com.tickit.app.TodoApp).autoSync.setForeground(true)
-        com.tickit.app.sync.SyncService.startIfWanted(this)
     }
 
     override fun onStop() {

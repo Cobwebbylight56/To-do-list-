@@ -97,13 +97,27 @@ class AutoSync(context: Context, private val repo: TodoRepository) {
     // ---- Switching on and off -------------------------------------------------------------
 
     /** Call when the app comes on screen ([visible] = true) or goes away. */
-    fun setForeground(visible: Boolean) {
+    fun setForeground(visible: Boolean) = main.post {
         val opened = visible && !foreground
         foreground = visible
-        refresh()
-        // Coming back to the app: check the link is alive and catch up straight away.
-        if (opened) main.postDelayed({ syncNow() }, 500)
+        main.removeCallbacks(switchOff)
+        if (visible) {
+            refresh()
+            // Coming back to the app: check the link is alive and catch up straight away.
+            if (opened) main.postDelayed({ syncNow() }, 500)
+        } else {
+            // Leaving the app: send anything not sent yet, then switch the radios off completely,
+            // so Tickit uses no battery at all while it isn't on screen.
+            val id = connectedId
+            if (id != null && peerVerified) {
+                main.removeCallbacks(sendSoon)
+                sendData()
+                main.postDelayed(switchOff, 4_000L)
+            } else refresh()
+        }
     }
+
+    private val switchOff = Runnable { if (!foreground) refresh() }
 
     /**
      * The refresh button: if connected, check the link and send everything again; if not,
@@ -127,8 +141,8 @@ class AutoSync(context: Context, private val repo: TodoRepository) {
     /** Re-checks whether syncing should run (after pairing, toggles, permissions, Bluetooth). */
     fun refresh() = main.post {
         val partner = PairStore.partner.value
-        val wanted = partner != null && PairStore.autoSync.value && !paused &&
-            (foreground || PairStore.background.value)
+        // Only while Tickit is on screen: nothing runs in the background.
+        val wanted = partner != null && PairStore.autoSync.value && !paused && foreground
         when {
             !wanted -> stopAll(AutoState.Off)
             !hasPermissions() -> stopAll(AutoState.Blocked("Allow \"Nearby devices\" for Tickit"))
@@ -172,15 +186,14 @@ class AutoSync(context: Context, private val repo: TodoRepository) {
         discovering = true
         client.startDiscovery(SERVICE_ID, discovery, DiscoveryOptions.Builder().setStrategy(STRATEGY).build())
             .addOnFailureListener { e -> discovering = alreadyRunning(e); if (!discovering) retryLater() }
-        // In the background, only look now and then (saves battery); keep advertising throughout.
-        if (!foreground) {
-            main.postDelayed({
-                if (connectedId == null && !foreground && running) {
-                    client.stopDiscovery(); discovering = false
-                    main.postDelayed({ if (running && connectedId == null) startDiscovery() }, if (failures > 3) 10 * 60_000L else 3 * 60_000L)
-                }
-            }, 30_000L)
-        }
+        // Searching is the costly part, so only search for 2 minutes. This phone stays findable,
+        // so the other phone still finds it when that one opens Tickit; a pull-down searches again.
+        main.removeCallbacks(stopSearching)
+        main.postDelayed(stopSearching, 2 * 60_000L)
+    }
+
+    private val stopSearching = Runnable {
+        if (connectedId == null && discovering) { client.stopDiscovery(); discovering = false }
     }
 
     private fun alreadyRunning(e: Exception) =
@@ -208,9 +221,9 @@ class AutoSync(context: Context, private val repo: TodoRepository) {
             val partner = PairStore.partner.value ?: return
             if (PairStore.myId < partner.id) dial(endpointId)
             else {
-                // The other phone should dial; if it hasn't within 20 s, dial ourselves.
+                // The other phone should dial; if it hasn't within 6 s (it may have stopped searching), dial ourselves.
                 foundPartnerAt = System.currentTimeMillis()
-                main.postDelayed({ if (connectedId == null && dialing == null && running) dial(endpointId) }, 20_000L)
+                main.postDelayed({ if (connectedId == null && dialing == null && running) dial(endpointId) }, 6_000L)
             }
         }
 

@@ -23,9 +23,6 @@
         android:usesPermissionFlags="neverForLocation"
         tools:targetApi="tiramisu" />
 
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
         android:name=".TodoApp"
@@ -51,10 +48,6 @@
         </activity>
 
         <receiver android:name=".notify.ReminderReceiver" android:exported="false" />
-        <service
-            android:name=".sync.SyncService"
-            android:exported="false"
-            android:foregroundServiceType="connectedDevice" />
         <receiver android:name=".notify.BootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

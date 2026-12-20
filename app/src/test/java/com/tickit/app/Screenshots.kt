@@ -134,6 +134,12 @@ class Screenshots {
         shot("home") { HomeScreen(vm, {}, {}, { _, _, _ -> }, {}) }
     }
 
+    @Test fun pullToRefresh() {
+        val vm = sampleVm()
+        com.tickit.app.sync.PairStore.loadForPreview("me", com.tickit.app.sync.Partner("you", "Galaxy S23", "k"), System.currentTimeMillis() - 60_000L)
+        shot("pull_to_refresh") { HomeScreen(vm, {}, {}, { _, _, _ -> }, {}, previewRefreshing = true) }
+    }
+
     @Test fun homeDark() {
         val vm = sampleVm()
         shot("home_dark", dark = true) { HomeScreen(vm, {}, {}, { _, _, _ -> }, {}) }
