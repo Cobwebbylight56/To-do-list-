@@ -25,7 +25,7 @@ Whimsy Injector (animations) and Realtime Collaboration Engineer (phone-to-phone
 | **Things you haven't checked on** | The *Needs your attention* card at the top lists overdue tasks, tasks due soon, and tasks you haven't looked at for a while (1 day for *Do now*, 3 for *Soon*, 7 for *Can wait*, 14 for *Someday*). Tap **Done**, **Still on it** or **Later**. You also get a quiet round-up notification each morning around 9 am. |
 | **Reminder notifications** | Choose: at due time, 15 min before, 1 hour before, 1 day before, or none. Reminders are set again after the phone restarts. |
 | **Clashing reminders** | Each task has a length (15 min to half a day). If two tasks overlap, or their reminders go off within 10 minutes of each other, Tickit warns you while you're adding the task, shows a ⚠ on the task, and lists every clash in a red card at the top. |
-| **Phone to phone** | Open **Sync** (⇄ icon). One phone taps **Make visible**, the other taps **Find phone**, both check the same 4-digit code and tap **Accept**. Lists are swapped over Bluetooth/Wi-Fi with no internet needed. Both phones keep everything, and for each task the most recent change wins. Deletions sync too. You can also **Send file** with Quick Share and use **Import from file** on the other phone. |
+| **Phone to phone** | Pair the two phones once: open **Sync** (⇄ icon), one phone taps **Make visible**, the other taps **Find phone**, both check the same 4-digit code and tap **Accept**. From then on they **keep each other up to date by themselves** whenever they're near each other (Bluetooth/Wi-Fi, no internet needed): when they meet they swap lists, and while they stay close every change goes across about a second later. A green dot on the ⇄ icon means they're connected, and a message says what came in ("Updated from Galaxy S23: 2 new"). It also works with Tickit closed (a quiet notification shows while it's on), which you can turn off on the Sync page. On Samsung, set Settings › Apps › Tickit › Battery to *Unrestricted* so it isn't stopped. Each new connection is checked with a secret key the phones agreed when you paired them, so only your paired phone can sync. Both phones keep everything, and for each task the most recent change wins. You can also **Send file** with Quick Share and use **Import from file** on the other phone. |
 
 Editing: tap a task (or its ✎ button) to open the edit page, which has **← Back** and **Done** at the top and a big Save button at the bottom.
 
@@ -58,6 +58,7 @@ Settings → Apps → Tickit.
 | 1.6 | This week / This month cards at the top of the home page. New Progress page: swipe left from Today. Top 5 rows no longer swipe (so the page swipe works); tap the circle to tick |
 | 1.7 | List boxes and the This week / This month cards are filled with their own colour. Colour wheel has a Black-to-White slider |
 | 1.8 | New logo, loading screen with a tick that draws itself, themed moving backgrounds, time-of-day greeting |
+| 1.9 | Paired phones update each other automatically whenever they're near (also with the app closed), with a status dot and "Updated from…" message. Pair once with the code |
 
 ### Permissions it asks for
 - **Notifications**: for reminders.
@@ -74,6 +75,7 @@ Settings → Apps → Tickit.
 ![Coloured list boxes and the black-to-white slider](screenshots/1.7_coloured_boxes_and_slider.png)
 ![New logo and loading screen](screenshots/1.8_logo_and_loading.png)
 ![Themed backgrounds](screenshots/1.8_themed_backgrounds.png)
+![Automatic sync with your paired phone](screenshots/1.9_auto_sync.png)
 
 ## Tests
 

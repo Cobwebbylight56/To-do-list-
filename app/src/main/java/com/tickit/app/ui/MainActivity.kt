@@ -143,6 +143,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        // While Tickit is on screen, look for the paired phone all the time.
+        (application as com.tickit.app.TodoApp).autoSync.setForeground(true)
+        com.tickit.app.sync.SyncService.startIfWanted(this)
+    }
+
+    override fun onStop() {
+        (application as com.tickit.app.TodoApp).autoSync.setForeground(false)
+        super.onStop()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         openTaskId.value = intent.getStringExtra(EXTRA_TASK_ID)

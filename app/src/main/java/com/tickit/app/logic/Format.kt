@@ -30,6 +30,19 @@ object Format {
 
     fun date(t: Long): String = SimpleDateFormat("EEE d MMM yyyy", Locale.getDefault()).format(Date(t))
 
+    /** "just now", "5 min ago", "2 hours ago", "3 days ago". */
+    fun ago(t: Long, now: Long = System.currentTimeMillis()): String {
+        val mins = ((now - t).coerceAtLeast(0)) / 60_000L
+        return when {
+            mins < 1 -> "just now"
+            mins < 60 -> "$mins min ago"
+            mins < 120 -> "1 hour ago"
+            mins < 60 * 24 -> "${mins / 60} hours ago"
+            mins < 60 * 48 -> "yesterday"
+            else -> "${mins / (60 * 24)} days ago"
+        }
+    }
+
     fun relative(t: Long, now: Long = System.currentTimeMillis()): String {
         val diff = t - now
         val mins = kotlin.math.abs(diff) / 60_000L

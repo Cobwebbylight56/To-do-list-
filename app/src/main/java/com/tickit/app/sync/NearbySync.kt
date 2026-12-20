@@ -40,7 +40,7 @@ sealed interface SyncState {
  * One phone taps "Make visible", the other taps "Find phone". After both confirm the same
  * 4-digit code, each phone sends its whole list and merges what it receives.
  */
-class NearbySync(context: Context, private val repo: TodoRepository) {
+class NearbySync(context: Context, private val repo: TodoRepository, private val auto: AutoSync? = null) {
     private val client = Nearby.getConnectionsClient(context.applicationContext)
     private val main = Handler(Looper.getMainLooper())
     private val myName = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}"
@@ -52,8 +52,10 @@ class NearbySync(context: Context, private val repo: TodoRepository) {
     private var sent = false
     private var received: Pair<Int, Int>? = null
     private var outgoingPayloadId: Long? = null
+    private val myPairKey = PairStore.newKey()
 
     fun makeVisible() {
+        auto?.pause()
         stop()
         _state.value = SyncState.Waiting
         client.startAdvertising(
@@ -63,6 +65,7 @@ class NearbySync(context: Context, private val repo: TodoRepository) {
     }
 
     fun findPhones() {
+        auto?.pause()
         stop()
         _state.value = SyncState.Searching(emptyList())
         client.startDiscovery(
@@ -100,6 +103,7 @@ class NearbySync(context: Context, private val repo: TodoRepository) {
     fun reset() {
         stop()
         _state.value = SyncState.Idle
+        auto?.resume()
     }
 
     private fun fail(msg: String) {
@@ -131,7 +135,9 @@ class NearbySync(context: Context, private val repo: TodoRepository) {
                 client.stopAdvertising()
                 client.stopDiscovery()
                 _state.value = SyncState.Syncing(peerName)
-                val bytes = repo.exportJson().toByteArray(Charsets.UTF_8)
+                val bytes = SyncWire.encode(
+                    SyncEnvelope(deviceId = PairStore.myId, name = myName, pairKey = myPairKey, data = repo.data.value),
+                )
                 val payload = Payload.fromStream(ByteArrayInputStream(bytes))
                 outgoingPayloadId = payload.id
                 client.sendPayload(endpointId, payload)
@@ -153,8 +159,14 @@ class NearbySync(context: Context, private val repo: TodoRepository) {
             val stream = payload.asStream()?.asInputStream() ?: return
             Thread {
                 try {
-                    val text = stream.readBytes().toString(Charsets.UTF_8)
-                    val summary = repo.mergeIn(repo.parse(text))
+                    val env = SyncWire.decode(stream.readBytes()) ?: throw IllegalStateException("bad data")
+                    val summary = repo.mergeIn(env.data)
+                    // The code was confirmed on both phones, so remember each other for automatic syncing.
+                    if (env.deviceId.isNotEmpty() && env.pairKey != null) {
+                        PairStore.pair(Partner(env.deviceId, env.name.ifBlank { peerName },
+                            SyncWire.agreedKey(PairStore.myId, myPairKey, env.deviceId, env.pairKey)))
+                    }
+                    PairStore.markSynced()
                     main.post {
                         received = summary.added to summary.changed
                         maybeFinish(endpointId)
@@ -184,6 +196,8 @@ class NearbySync(context: Context, private val repo: TodoRepository) {
         _state.value = SyncState.Done(peerName, r.first, r.second)
         sent = false
         received = null
+        // Hand Nearby back to automatic syncing once this phone has hung up.
+        main.postDelayed({ auto?.resume() }, 2500)
     }
 
     companion object {

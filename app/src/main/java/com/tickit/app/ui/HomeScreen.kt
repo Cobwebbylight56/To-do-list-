@@ -143,6 +143,21 @@ fun HomeScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
 
+    // Automatic sync with the paired phone.
+    val paired by com.tickit.app.sync.PairStore.partner.collectAsStateWithLifecycle()
+    val autoState by (vm.autoSync?.state ?: remember { kotlinx.coroutines.flow.MutableStateFlow(com.tickit.app.sync.AutoState.Off) }).collectAsStateWithLifecycle()
+    val syncNote by (vm.autoSync?.lastResult ?: remember { kotlinx.coroutines.flow.MutableStateFlow(null) }).collectAsStateWithLifecycle()
+    var seenNote by remember { mutableStateOf(syncNote?.at ?: 0L) }
+    LaunchedEffect(syncNote) {
+        val n = syncNote ?: return@LaunchedEffect
+        if (n.at <= seenNote) return@LaunchedEffect
+        seenNote = n.at
+        if (n.added + n.changed > 0) {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar("Updated from ${n.from}: ${n.text}", duration = SnackbarDuration.Short)
+        }
+    }
+
     // Two pages: Today, and Progress (swipe left or tap the tab).
     val pager = rememberPagerState(initialPage = startPage) { 2 }
     val prefs = remember { runCatching { context.getSharedPreferences("tickit_prefs", android.content.Context.MODE_PRIVATE) }.getOrNull() }
@@ -161,7 +176,18 @@ fun HomeScreen(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
                 actions = {
                     IconButton(onClick = { themeDialog = true }) { Icon(Icons.Rounded.Palette, "Colours") }
-                    IconButton(onClick = onOpenSync) { Icon(Icons.Rounded.SwapHoriz, "Sync with another phone") }
+                    IconButton(onClick = onOpenSync) {
+                        // Green dot = connected to the paired phone; grey = paired, waiting for it.
+                        BadgedBox(badge = {
+                            when {
+                                autoState is com.tickit.app.sync.AutoState.Connected -> Badge(containerColor = Color(0xFF2E9E5B))
+                                paired != null -> Badge(containerColor = MaterialTheme.colorScheme.outline)
+                            }
+                        }) {
+                            Icon(Icons.Rounded.SwapHoriz,
+                                if (autoState is com.tickit.app.sync.AutoState.Connected) "Sync: connected to ${paired?.name}" else "Sync with another phone")
+                        }
+                    }
                 },
             )
         },

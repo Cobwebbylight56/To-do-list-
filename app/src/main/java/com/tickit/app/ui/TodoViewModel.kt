@@ -21,8 +21,10 @@ class TodoViewModel(app: Application, val repo: TodoRepository) : AndroidViewMod
     /** Where on screen the tapped list box was, so the list page can zoom out of it. */
     var openOrigin = androidx.compose.runtime.mutableStateOf(androidx.compose.ui.graphics.TransformOrigin.Center)
 
+    /** Automatic syncing with the paired phone (not available in previews). */
+    val autoSync: com.tickit.app.sync.AutoSync? by lazy { (app as? TodoApp)?.autoSync }
     private var syncStarted = false
-    val sync by lazy { syncStarted = true; NearbySync(app, repo) }
+    val sync by lazy { syncStarted = true; NearbySync(app, repo, (app as? com.tickit.app.TodoApp)?.autoSync) }
 
     /** Which box was opened: [ALL], [WEEKLY], [MONTHLY] or a list id. */
     val selectedView = MutableStateFlow(ALL)

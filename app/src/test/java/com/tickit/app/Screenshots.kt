@@ -280,4 +280,23 @@ class Screenshots {
             }
         }
     }
+
+    @Test fun pairedPhone() {
+        val vm = sampleVm()
+        com.tickit.app.sync.PairStore.loadForPreview("me", com.tickit.app.sync.Partner("you", "Galaxy S23", "k"), System.currentTimeMillis() - 120_000L)
+        shot("sync_paired") {
+            com.tickit.app.ui.Backdrop {
+                Column(Modifier.padding(16.dp).padding(top = 40.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text("Sync with another phone", style = MaterialTheme.typography.titleLarge)
+                    com.tickit.app.ui.AutoSyncCard(vm, com.tickit.app.sync.PairStore.partner.value!!, {},
+                        previewState = com.tickit.app.sync.AutoState.Connected("Galaxy S23"),
+                        previewNote = com.tickit.app.sync.SyncNote("Galaxy S23", 2, 1, "2 new, 1 changed"))
+                    com.tickit.app.ui.AutoSyncCard(vm, com.tickit.app.sync.PairStore.partner.value!!, {},
+                        previewState = com.tickit.app.sync.AutoState.Looking)
+                }
+            }
+        }
+    }
+
+    @org.junit.After fun clearPairing() = com.tickit.app.sync.PairStore.loadForPreview("me", null)
 }

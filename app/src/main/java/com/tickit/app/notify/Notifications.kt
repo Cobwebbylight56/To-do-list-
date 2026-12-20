@@ -21,6 +21,7 @@ object Notifications {
     const val CH_REMINDERS = "reminders"
     const val CH_URGENT = "urgent"
     const val CH_NUDGES = "nudges"
+    const val CH_SYNC = "sync"
     private const val NUDGE_ID = 42
 
     fun createChannels(context: Context) {
@@ -33,6 +34,8 @@ object Notifications {
                     .apply { description = "Reminders when a task is coming up or due" },
                 NotificationChannel(CH_NUDGES, "Check-in nudges", NotificationManager.IMPORTANCE_LOW)
                     .apply { description = "A daily round-up of things you haven't checked on" },
+                NotificationChannel(CH_SYNC, "Phone sync", NotificationManager.IMPORTANCE_MIN)
+                    .apply { description = "Shown while Tickit keeps your list in sync with your other phone"; setShowBadge(false) },
             )
         )
     }

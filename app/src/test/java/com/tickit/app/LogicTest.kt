@@ -192,4 +192,56 @@ class LogicTest {
         val t = repo.parse(old).tasks.single()
         assertTrue(t.steps.isEmpty()); assertFalse(t.started)
     }
+
+    @Test fun syncEnvelopeRoundTripAndOldFormat() {
+        val data = TodoData(tasks = listOf(Task(id = "a", listId = "main", title = "Milk")))
+        val env = com.tickit.app.sync.SyncEnvelope(deviceId = "p1", name = "Galaxy", pairKey = "k", data = data)
+        val back = com.tickit.app.sync.SyncWire.decode(com.tickit.app.sync.SyncWire.encode(env))!!
+        assertEquals("p1", back.deviceId); assertEquals("Milk", back.data.tasks.single().title)
+        // A phone still on an older version sends just the list.
+        val old = repoWith(Task(id = "b", listId = "main", title = "Bread")).exportJson().toByteArray()
+        assertEquals("Bread", com.tickit.app.sync.SyncWire.decode(old)!!.data.tasks.single().title)
+        assertNull(com.tickit.app.sync.SyncWire.decode("not json".toByteArray()))
+    }
+
+    @Test fun bothPhonesAgreeOnThePairingKey() {
+        val w = com.tickit.app.sync.SyncWire
+        assertEquals(w.agreedKey("aaa", "keyA", "bbb", "keyB"), w.agreedKey("bbb", "keyB", "aaa", "keyA"))
+    }
+
+    @Test fun handshakeOnlyPassesWithTheRightKeyAndConnection() {
+        val w = com.tickit.app.sync.SyncWire
+        val token = byteArrayOf(1, 2, 3, 4)
+        // Phone B proves itself; phone A checks it with its own copy of the key.
+        val sentByB = w.authMac("secret", token, "nonceB", "nonceA", "B")
+        assertTrue(w.macOk(w.authMac("secret", token, "nonceA", "nonceB", "B"), sentByB))
+        assertFalse("wrong key", w.macOk(w.authMac("other", token, "nonceA", "nonceB", "B"), sentByB))
+        assertFalse("another connection", w.macOk(w.authMac("secret", byteArrayOf(9), "nonceA", "nonceB", "B"), sentByB))
+        assertFalse("replayed as the other phone", w.macOk(w.authMac("secret", token, "nonceA", "nonceB", "A"), sentByB))
+        assertFalse(w.macOk("x", null))
+    }
+
+    @Test fun autoSyncSettlesWithoutPingPong() {
+        // Each phone has something the other doesn't, plus one task both edited.
+        val phoneA = repoWith(Task(id = "1", listId = "main", title = "Only on A", updatedAt = 10),
+            Task(id = "s", listId = "main", title = "Shared (old)", updatedAt = 10))
+        val phoneB = repoWith(Task(id = "2", listId = "main", title = "Only on B", updatedAt = 10),
+            Task(id = "s", listId = "main", title = "Shared (new)", updatedAt = 20))
+        val w = com.tickit.app.sync.SyncWire
+        var sends = 0
+        // A sends; B merges and replies only if it has something A lacks; and so on.
+        var from = phoneA; var to = phoneB
+        var outgoing = from.data.value
+        while (sends < 10) {
+            sends++
+            to.mergeIn(outgoing)
+            if (w.fingerprint(to.data.value) == w.fingerprint(outgoing)) break
+            outgoing = to.data.value
+            val t = from; from = to; to = t
+        }
+        assertTrue("settled in $sends sends", sends <= 2)
+        assertEquals(w.fingerprint(phoneA.data.value), w.fingerprint(phoneB.data.value))
+        assertEquals("Shared (new)", phoneA.task("s")!!.title)
+        assertEquals(3, phoneA.data.value.tasks.size)
+    }
 }

@@ -16,6 +16,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -55,7 +57,8 @@ fun SyncScreen(vm: TodoViewModel, onBack: () -> Unit) {
         }
     }
 
-    DisposableEffect(Unit) { onDispose { vm.sync.stop() } }
+    DisposableEffect(Unit) { onDispose { vm.sync.reset() } }
+    val partner by com.tickit.app.sync.PairStore.partner.collectAsState()
 
     Backdrop {
     Scaffold(
@@ -72,13 +75,17 @@ fun SyncScreen(vm: TodoViewModel, onBack: () -> Unit) {
             Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            partner?.let { p -> AutoSyncCard(vm, p, onFixPermissions = { withPermissions { vm.autoSync?.refresh(); com.tickit.app.sync.SyncService.startIfWanted(context) } }) }
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.primaryContainer) {
                 Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                    Text("Phone to phone", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Text(if (partner == null) "Pair your phones" else "Sync now with a code",
+                        style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "Swap lists with another phone close by, no internet needed. Both phones end up with everything: " +
-                            "new tasks are added, and the newest change to each task wins.",
+                        if (partner == null) "Do this once. After the first sync, the two phones keep each other up to date by themselves " +
+                            "whenever they're near each other, no internet needed. Both phones end up with everything: new tasks are added, " +
+                            "and the newest change to each task wins."
+                        else "Only needed to pair with a different phone. Your paired phones update each other by themselves.",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                     Spacer(Modifier.height(10.dp))
@@ -142,8 +149,9 @@ fun SyncScreen(vm: TodoViewModel, onBack: () -> Unit) {
                 is SyncState.Syncing -> StatusCard("Syncing with ${s.name}…", "Keep both phones close. If it sits here, tap Accept on the other phone too.", busy = true, onCancel = { vm.sync.reset() })
                 is SyncState.Done -> ResultCard(
                     Icons.Rounded.CheckCircle, MaterialTheme.colorScheme.secondary,
-                    "Synced with ${s.name}",
-                    "${s.added} new task${if (s.added == 1) "" else "s"} added, ${s.changed} updated.",
+                    "Synced and paired with ${s.name}",
+                    "${s.added} new task${if (s.added == 1) "" else "s"} added, ${s.changed} updated.\n\n" +
+                        "From now on the two phones update each other by themselves whenever they're near.",
                     onDone = { vm.sync.reset(); onBack() }, doneLabel = "Done",
                 )
                 is SyncState.Failed -> ResultCard(
@@ -230,4 +238,116 @@ private fun ResultCard(icon: ImageVector, tint: androidx.compose.ui.graphics.Col
             Button(onClick = onDone) { Text(doneLabel) }
         }
     }
+}
+
+/** The paired phone: is it connected, when did it last sync, and the switches. */
+@Composable
+fun AutoSyncCard(
+    vm: TodoViewModel, partner: com.tickit.app.sync.Partner, onFixPermissions: () -> Unit,
+    previewState: com.tickit.app.sync.AutoState = com.tickit.app.sync.AutoState.Looking,
+    previewNote: com.tickit.app.sync.SyncNote? = null,
+) {
+    val context = LocalContext.current
+    val state by (vm.autoSync?.state ?: remember { kotlinx.coroutines.flow.MutableStateFlow(previewState) }).collectAsState()
+    val note by (vm.autoSync?.lastResult ?: remember { kotlinx.coroutines.flow.MutableStateFlow(previewNote) }).collectAsState()
+    val last by com.tickit.app.sync.PairStore.lastSync.collectAsState()
+    val autoOn by com.tickit.app.sync.PairStore.autoSync.collectAsState()
+    val bgOn by com.tickit.app.sync.PairStore.background.collectAsState()
+    val now by vm.now.collectAsState()
+    var askUnpair by remember { mutableStateOf(false) }
+    val connected = state is com.tickit.app.sync.AutoState.Connected
+    val good = MaterialTheme.colorScheme.secondary
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp) {
+        Column(Modifier.fillMaxWidth().padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (connected && !com.tickit.app.ui.theme.LocalReduceMotion.current) PulseRing(good)
+                    Box(Modifier.size(48.dp).clip(CircleShape).background(if (connected) good else MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.PhoneAndroid, null, tint = if (connected) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Paired with ${partner.name}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        when (val s = state) {
+                            is com.tickit.app.sync.AutoState.Connected -> "Connected · changes go across by themselves"
+                            com.tickit.app.sync.AutoState.Looking -> "Will update when it's nearby"
+                            is com.tickit.app.sync.AutoState.Blocked -> s.why
+                            com.tickit.app.sync.AutoState.Off -> if (autoOn) "Starting…" else "Automatic sync is off"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (connected) good else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (last > 0) {
+                        Text(
+                            "Last synced ${com.tickit.app.logic.Format.ago(last, now)}" + (note?.let { " · ${it.text}" } ?: ""),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            if (state is com.tickit.app.sync.AutoState.Blocked) {
+                Spacer(Modifier.height(8.dp))
+                FilledTonalButton(onClick = onFixPermissions) { Text("Fix it") }
+            }
+            Spacer(Modifier.height(8.dp))
+            SwitchLine("Keep in sync automatically", "Update each other whenever the phones are near", autoOn) {
+                com.tickit.app.sync.PairStore.setAutoSync(it); vm.autoSync?.refresh(); com.tickit.app.sync.SyncService.startIfWanted(context)
+            }
+            SwitchLine("Even when Tickit is closed", "Shows a quiet notification while it's on", bgOn && autoOn, enabled = autoOn) {
+                com.tickit.app.sync.PairStore.setBackground(it); vm.autoSync?.refresh(); com.tickit.app.sync.SyncService.startIfWanted(context)
+            }
+            Text(
+                "Tip for Samsung: so syncing isn't stopped to save battery, set Settings › Apps › Tickit › Battery to Unrestricted.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+            Row {
+                TextButton(onClick = {
+                    runCatching {
+                        context.startActivity(android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            android.net.Uri.parse("package:${context.packageName}")))
+                    }
+                }) { Text("Allow in battery settings") }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { askUnpair = true }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Unpair") }
+            }
+        }
+    }
+    if (askUnpair) {
+        AlertDialog(
+            onDismissRequest = { askUnpair = false },
+            title = { Text("Unpair ${partner.name}?") },
+            text = { Text("The phones stop updating each other. Your tasks stay on both phones.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    askUnpair = false
+                    vm.autoSync?.unpair() ?: com.tickit.app.sync.PairStore.unpair()
+                    com.tickit.app.sync.SyncService.startIfWanted(context)
+                }) { Text("Unpair") }
+            },
+            dismissButton = { TextButton(onClick = { askUnpair = false }) { Text("Keep") } },
+        )
+    }
+}
+
+@Composable
+private fun SwitchLine(title: String, subtitle: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+    }
+}
+
+/** A soft ring that keeps growing out from the phone icon while connected. */
+@Composable
+private fun PulseRing(color: androidx.compose.ui.graphics.Color) {
+    val t by androidx.compose.animation.core.rememberInfiniteTransition(label = "pulse").animateFloat(
+        0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1600)), label = "p",
+    )
+    Box(Modifier.size(48.dp).scale(1f + t * 0.6f).clip(CircleShape).background(color.copy(alpha = 0.35f * (1f - t))))
 }
