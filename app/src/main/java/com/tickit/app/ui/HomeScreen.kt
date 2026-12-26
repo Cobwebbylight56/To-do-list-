@@ -72,9 +72,10 @@ fun HomeScreen(
     onOpenView: (String) -> Unit,
     onEdit: (Task) -> Unit,
     onNew: (title: String, listId: String, repeat: Repeat) -> Unit,
-    onOpenSync: () -> Unit,
+    onOpenSettings: () -> Unit,
     startPage: Int = 0,
     previewRefreshing: Boolean = false,
+    previewEvents: List<com.tickit.app.calendar.CalEvent> = emptyList(),
 ) {
     val data by vm.repo.data.collectAsStateWithLifecycle()
     val now by vm.now.collectAsStateWithLifecycle()
@@ -88,6 +89,7 @@ fun HomeScreen(
         vm.repo.refreshRepeating()
         val partner = com.tickit.app.sync.PairStore.partner.value
         vm.autoSync?.syncNow()
+        vm.calendar?.refresh()
         scope.launch {
             refreshing = true
             kotlinx.coroutines.delay(1_100)
@@ -98,7 +100,7 @@ fun HomeScreen(
                     null -> "All up to date"
                     is com.tickit.app.sync.AutoState.Connected -> "Synced with ${s.name} ✓"
                     is com.tickit.app.sync.AutoState.Blocked -> "Can't sync: ${s.why}"
-                    com.tickit.app.sync.AutoState.Off -> "Automatic sync is off - turn it on in Sync (⇄)"
+                    com.tickit.app.sync.AutoState.Off -> "Automatic sync is off. Turn it on in Settings › Other phone"
                     else -> "Looking for ${partner.name}… open Tickit on it too"
                 },
                 duration = SnackbarDuration.Short,
@@ -106,7 +108,7 @@ fun HomeScreen(
         }
     }
 
-    val current = data.currentTasks
+    val current = remember(data) { data.currentTasks }
     val lists = remember(data) { data.visibleLists.filter { it.id != TodoData.MAIN_LIST_ID } }
     val listNames = remember(lists) { lists.associate { it.id to it.name } }
     val attention = remember(current, now) { Attention.items(current, now) }
@@ -117,13 +119,22 @@ fun HomeScreen(
     val justTicked = remember { mutableStateListOf<String>() }
     val top5 = remember(current, now, justTicked.toList()) {
         // Overdue first, then anything due today or tomorrow (soonest first), then by priority.
+        // Just-ticked ones keep their place, on top of the five still to do.
+        var open = 0
         current.filter { !it.done || it.id in justTicked }
-            .sortedWith(Attention.topOrder(now))
-            .take(5)
+            .sortedWith(compareBy(Attention.topOrder(now)) { it.copy(done = false) })
+            .takeWhile { t -> open < 5 && true.also { if (!t.done) open++ } }
     }
 
+    // "Your day" is about today: late or due today, and what's been ticked since midnight.
+    val today = remember(now / 60_000L) {
+        val zone = java.time.ZoneId.systemDefault()
+        java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate().let { it.atStartOfDay(zone).toInstant().toEpochMilli() to it.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() }
+    }
+    val dueToday = remember(current, today) { current.count { !it.done && it.dueAt != null && it.dueAt < today.second } }
+    val tickedToday = remember(data, today) { data.liveTasks.count { it.done && (it.doneAt ?: 0L) >= today.first } }
+
     var newListDialog by remember { mutableStateOf(false) }
-    var themeDialog by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val primary = MaterialTheme.colorScheme.primary
     val fabExpanded by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
@@ -154,19 +165,11 @@ fun HomeScreen(
     val menu = rememberTaskMenu(vm, ::delete, jobs)
     JobDialogs(jobs, onFinished = { t -> justTicked += t.id })
 
-    // Re-check exact-alarm permission whenever we come back to the app.
-    var exactAllowed by remember { mutableStateOf(true) }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val obs = LifecycleEventObserver { _, e ->
-            if (e == Lifecycle.Event.ON_RESUME) {
-                exactAllowed = Build.VERSION.SDK_INT < 31 ||
-                    (context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() ?: true)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(obs)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
-    }
+    // Checked again whenever we come back to the app.
+    val access by rememberReminderAccess()
+    val events by (vm.calendar?.today ?: remember { kotlinx.coroutines.flow.MutableStateFlow(previewEvents) }).collectAsStateWithLifecycle()
+    // Drop events as they finish, without asking the calendar again.
+    val eventsLeft = remember(events, now) { events.filter { it.allDay || it.end > now } }
 
     // Automatic sync with the paired phone.
     val paired by com.tickit.app.sync.PairStore.partner.collectAsStateWithLifecycle()
@@ -200,7 +203,6 @@ fun HomeScreen(
                 title = { Text("Tickit", style = MaterialTheme.typography.titleLarge) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
                 actions = {
-                    IconButton(onClick = { themeDialog = true }) { Icon(Icons.Rounded.Palette, "Colours") }
                     if (paired != null) {
                         // Refresh: sync with the paired phone now.
                         val spin = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -208,19 +210,17 @@ fun HomeScreen(
                             refreshNow()
                             scope.launch { spin.snapTo(0f); spin.animateTo(360f, androidx.compose.animation.core.tween(700)) }
                         }) {
-                            Icon(Icons.Rounded.Sync, "Sync now", Modifier.graphicsLayer { rotationZ = -spin.value })
+                            // Green dot = connected to the paired phone; grey = waiting for it.
+                            val connected = autoState is com.tickit.app.sync.AutoState.Connected
+                            BadgedBox(badge = { Badge(containerColor = if (connected) Color(0xFF2E9E5B) else MaterialTheme.colorScheme.outline) }) {
+                                Icon(Icons.Rounded.Sync, if (connected) "Sync now: connected to ${paired?.name}" else "Sync now",
+                                    Modifier.graphicsLayer { rotationZ = -spin.value })
+                            }
                         }
                     }
-                    IconButton(onClick = onOpenSync) {
-                        // Green dot = connected to the paired phone; grey = paired, waiting for it.
-                        BadgedBox(badge = {
-                            when {
-                                autoState is com.tickit.app.sync.AutoState.Connected -> Badge(containerColor = Color(0xFF2E9E5B))
-                                paired != null -> Badge(containerColor = MaterialTheme.colorScheme.outline)
-                            }
-                        }) {
-                            Icon(Icons.Rounded.SwapHoriz,
-                                if (autoState is com.tickit.app.sync.AutoState.Connected) "Sync: connected to ${paired?.name}" else "Sync with another phone")
+                    IconButton(onClick = onOpenSettings) {
+                        BadgedBox(badge = { if (!access.ok) Badge() }) {
+                            Icon(Icons.Rounded.Settings, if (access.ok) "Settings" else "Settings: reminders need fixing")
                         }
                     }
                 },
@@ -238,7 +238,7 @@ fun HomeScreen(
         },
     ) { pad ->
       Column(Modifier.fillMaxSize().padding(top = pad.calculateTopPadding())) {
-        HomeTabs(pager.currentPage, pager.currentPageOffsetFraction) { scope.launch { pager.animateScrollToPage(it) } }
+        HomeTabs(pager.currentPage, { pager.currentPageOffsetFraction }) { scope.launch { pager.animateScrollToPage(it) } }
         androidx.compose.animation.AnimatedVisibility(!hintSeen && pager.currentPage == 0) {
             Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.small,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp).fillMaxWidth()) {
@@ -270,8 +270,29 @@ fun HomeScreen(
         ) {
             item(key = "hero") {
                 Box(Modifier.staggerIn(0, playIntro)) {
-                    HeroCard(title = "Your day", left = current.count { !it.done }, doneToday = current.count { it.done }, now = now)
+                    val open = current.count { !it.done }
+                    HeroCard(
+                        title = "Your day", left = dueToday, doneToday = tickedToday, now = now, leftWord = "due today",
+                        nothing = if (open == 0) "Nothing here yet - add something below" else "Nothing due today · $open on your lists",
+                    )
                 }
+            }
+            if (!access.ok) {
+                item(key = "access") {
+                    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.errorContainer, onClick = { fixReminderAccess(context, access) }) {
+                        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(if (access.canShow) Icons.Rounded.Alarm else Icons.Rounded.NotificationsOff, null, tint = MaterialTheme.colorScheme.onErrorContainer)
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                if (access.canShow) "Reminders may come late. Tap to allow on-time reminders." else "Reminders are off, so Tickit can't remind you. Tap to turn them on.",
+                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                        }
+                    }
+                }
+            }
+            if (eventsLeft.isNotEmpty()) {
+                item(key = "calendar") { TodayCalendarCard(eventsLeft) { com.tickit.app.logic.CalendarHelper.openEvent(context, it) } }
             }
             // Weekly and monthly sit at the top, side by side.
             item(key = "periods") {
@@ -292,22 +313,6 @@ fun HomeScreen(
                     onMore = { onNew(it, TodoData.MAIN_LIST_ID, Repeat.NONE) },
                 )
             }
-            if (!exactAllowed) {
-                item(key = "exact") {
-                    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.primaryContainer, onClick = {
-                        if (Build.VERSION.SDK_INT >= 31) {
-                            context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")))
-                        }
-                    }) {
-                        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Alarm, null)
-                            Spacer(Modifier.width(12.dp))
-                            Text("Tap to allow on-time reminders. Without this, Android may deliver them a few minutes late.", style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-            }
-
             // --- Top 5 ---
             item(key = "top-h") {
                 Row(Modifier.fillMaxWidth().padding(top = 14.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -353,7 +358,13 @@ fun HomeScreen(
                             onOpen = { vm.repo.markChecked(it.id); onEdit(it) },
                             onDone = { toggle(it) },
                             onStillOnIt = { vm.repo.markChecked(it.id); buzz() },
-                            onSnooze = { vm.repo.snooze(it.id, 60 * 3) },
+                            onSnooze = {
+                                vm.repo.snooze(listOf(it.id), 60 * 3)
+                                scope.launch {
+                                    snackbar.currentSnackbarData?.dismiss()
+                                    snackbar.showSnackbar("I'll remind you at ${com.tickit.app.logic.Format.time(System.currentTimeMillis() + 3 * 3_600_000L)}")
+                                }
+                            },
                         )
                     }
                 }
@@ -398,8 +409,6 @@ fun HomeScreen(
     }
     }
 
-    if (themeDialog) ThemePicker(onDismiss = { themeDialog = false })
-
     if (newListDialog) {
         ListDialog(null, onDismiss = { newListDialog = false }, onSave = { name, color, icon, custom ->
             val l = TaskList(name = name, colorIndex = color, icon = icon, customColor = custom)
@@ -414,24 +423,24 @@ fun HomeScreen(
             onDismiss = { listDialog = null },
             onSave = { name, color, icon, custom -> vm.repo.upsertList(l.copy(name = name, colorIndex = color, icon = icon, customColor = custom)); listDialog = null },
             onDelete = { vm.repo.deleteList(l.id); listDialog = null },
+            taskCount = current.count { it.listId == l.id },
         )
     }
 }
 
 /** "Today | Progress" tabs, with an underline that follows your finger as you swipe. */
 @Composable
-private fun HomeTabs(page: Int, offset: Float, onSelect: (Int) -> Unit) {
+private fun HomeTabs(page: Int, offset: () -> Float, onSelect: (Int) -> Unit) {
     val titles = listOf("Today" to Icons.Rounded.Today, "Progress" to Icons.Rounded.BarChart)
     TabRow(
         selectedTabIndex = page,
         containerColor = Color.Transparent,
         indicator = { positions ->
             if (positions.size == 2) {
-                val pos = (page + offset).coerceIn(0f, 1f)
-                val left = androidx.compose.ui.unit.lerp(positions[0].left, positions[1].left, pos)
-                val width = androidx.compose.ui.unit.lerp(positions[0].width, positions[1].width, pos)
+                // Read while placing, so a swipe only moves the line instead of rebuilding the page.
+                fun left() = androidx.compose.ui.unit.lerp(positions[0].left, positions[1].left, (page + offset()).coerceIn(0f, 1f))
                 Box(
-                    Modifier.fillMaxWidth().wrapContentSize(Alignment.BottomStart).offset(x = left + 24.dp).width(width - 48.dp).height(3.dp)
+                    Modifier.fillMaxWidth().wrapContentSize(Alignment.BottomStart).offset { androidx.compose.ui.unit.IntOffset((left() + 24.dp).roundToPx(), 0) }.width(positions[0].width - 48.dp).height(3.dp)
                         .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)).background(MaterialTheme.colorScheme.primary),
                 )
             }
@@ -468,7 +477,7 @@ fun boxPaint(c: Color): BoxPaint {
     )
 }
 
-val WeeklyColor = Color(0xFF0E9594)
+val WeeklyColor = Color(0xFF0C7F7E)
 val MonthlyColor = Color(0xFFBE185D)
 
 /** Weekly / Monthly card at the top of the home page. */
@@ -515,7 +524,7 @@ fun PeriodCard(
             val allDone = total > 0 && done == total
             Text(
                 when {
-                    total == 0 -> "Nothing yet – tap to add"
+                    total == 0 -> "Tap to add"
                     allDone -> if (title == "This week") "All done this week" else "All done this month"
                     else -> "$done of $total ticked"
                 },
@@ -530,7 +539,7 @@ fun PeriodCard(
                 modifier = Modifier.fillMaxWidth().height(6.dp),
             )
             Spacer(Modifier.height(6.dp))
-            Text(resetText, style = MaterialTheme.typography.labelSmall, color = on.copy(alpha = 0.7f), maxLines = 1)
+            Text(resetText, style = MaterialTheme.typography.labelSmall, color = on, maxLines = 1)
         }
     }
 }
@@ -633,7 +642,7 @@ internal fun NewListBox(modifier: Modifier, onClick: () -> Unit) {
 
 /** Pick the app's colours. */
 @Composable
-private fun ThemePicker(onDismiss: () -> Unit) {
+fun ThemePicker(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val current by com.tickit.app.ui.theme.ThemeStore.theme.collectAsStateWithLifecycle()
     val darkStyle by com.tickit.app.ui.theme.ThemeStore.darkStyle.collectAsStateWithLifecycle()

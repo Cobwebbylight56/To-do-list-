@@ -305,4 +305,45 @@ class Screenshots {
     }
 
     @org.junit.After fun clearPairing() = com.tickit.app.sync.PairStore.loadForPreview("me", null)
+
+    // ---- 2.2: setup, settings and calendar ----
+
+    private val registry = object : androidx.activity.result.ActivityResultRegistryOwner {
+        override val activityResultRegistry = object : androidx.activity.result.ActivityResultRegistry() {
+            override fun <I, O> onLaunch(requestCode: Int, contract: androidx.activity.result.contract.ActivityResultContract<I, O>, input: I, options: androidx.core.app.ActivityOptionsCompat?) = Unit
+        }
+    }
+
+    private fun page(name: String, dark: Boolean = false, settings: com.tickit.app.data.Settings = com.tickit.app.data.Settings(), content: @Composable () -> Unit) {
+        com.tickit.app.data.AppSettings.preview(settings)
+        shot(name, dark) {
+            androidx.compose.runtime.CompositionLocalProvider(androidx.activity.compose.LocalActivityResultRegistryOwner provides registry, content = content)
+        }
+        com.tickit.app.data.AppSettings.preview(com.tickit.app.data.Settings())
+    }
+
+    private val connected = com.tickit.app.data.Settings(pushy = com.tickit.app.data.Pushy.FIRM, calendarId = 1, calendarName = "My calendar", setupDone = true)
+
+    private fun events(): List<com.tickit.app.calendar.CalEvent> {
+        val soon = System.currentTimeMillis() + 3 * 3_600_000L
+        return listOf(
+            com.tickit.app.calendar.CalEvent("Sam's school trip", soon, soon + 1, true, 0x2E9E5B, 1),
+            com.tickit.app.calendar.CalEvent("Haircut", soon, soon + 3_600_000L, false, 0x1D4ED8, 2),
+        )
+    }
+
+    @Test fun setupPushy() { val vm = sampleVm(); page("setup1") { com.tickit.app.ui.SetupScreen(vm, {}) } }
+    @Test fun setupReminders() { val vm = sampleVm(); page("setup2") { com.tickit.app.ui.SetupScreen(vm, {}, previewStep = 1) } }
+    @Test fun setupCalendar() { val vm = sampleVm(); page("setup3") { com.tickit.app.ui.SetupScreen(vm, {}, previewStep = 2) } }
+    @Test fun setupDone() { val vm = sampleVm(); page("setup4", settings = connected) { com.tickit.app.ui.SetupScreen(vm, {}, previewStep = 3) } }
+    @Test fun settingsPage() { val vm = sampleVm(); page("settings", settings = connected) { com.tickit.app.ui.SettingsScreen(vm, {}, {}, {}) } }
+    @Test fun settingsDark() { val vm = sampleVm(); page("settings_dark", dark = true, settings = connected) { com.tickit.app.ui.SettingsScreen(vm, {}, {}, {}) } }
+    @Test fun homeCalendar() { val vm = sampleVm(); page("home_calendar", settings = connected) { HomeScreen(vm, {}, {}, { _, _, _ -> }, {}, previewEvents = events()) } }
+    @Test fun editorCalendar() {
+        val data = sampleVm().repo.data.value
+        val task = data.tasks.first { it.title == "Pick up prescription" }.copy(notes = "")
+        page("editor_calendar", settings = connected) {
+            TaskEditorScreen(task, "", Repeat.NONE, emptyList(), TodoData.MAIN_LIST_ID, data.currentTasks, {}, {}, {}, previewEvents = events().drop(1))
+        }
+    }
 }

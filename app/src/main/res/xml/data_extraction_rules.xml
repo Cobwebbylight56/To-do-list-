@@ -1,10 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The phone's sync id and pairing key must never be copied to a new phone. -->
+<!-- The phone's sync id and pairing key must never be copied to a new phone,
+     and calendar and alarm numbers from the old phone mean nothing on it. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="tickit_sync.xml" />
+        <exclude domain="sharedpref" path="tickit_settings.xml" />
+        <exclude domain="sharedpref" path="tickit_calendar.xml" />
+        <exclude domain="sharedpref" path="tickit_alarms.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="tickit_sync.xml" />
+        <exclude domain="sharedpref" path="tickit_settings.xml" />
+        <exclude domain="sharedpref" path="tickit_calendar.xml" />
+        <exclude domain="sharedpref" path="tickit_alarms.xml" />
     </device-transfer>
 </data-extraction-rules>

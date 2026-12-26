@@ -14,14 +14,18 @@ android {
         applicationId = "com.tickit.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "2.1"
+        versionCode = 13
+        versionName = "2.2"
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Unused code is left out, which makes the app much smaller and quicker to open.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            // Same key as earlier versions, so it installs over the top and keeps the tasks.
+            signingConfig = signingConfigs.getByName("debug")
+            proguardFiles(getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro")
         }
     }
     compileOptions {

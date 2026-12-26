@@ -17,7 +17,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -72,4 +74,22 @@ fun RollingNumber(value: Int, style: TextStyle, color: Color, suffix: String = "
         },
         label = "roll",
     ) { n -> Text("$n$suffix", style = style, color = color) }
+}
+
+/**
+ * Goes slowly from 0 to 1 once, then rests. Redraws about 15 times a second instead of the screen's
+ * full 120, which looks the same for something this slow and lets the phone idle in between.
+ */
+@Composable
+fun rememberSlowDrift(durationMs: Int): State<Float> {
+    val drift = remember { mutableFloatStateOf(0f) }
+    if (!LocalReduceMotion.current) LaunchedEffect(Unit) {
+        val start = android.os.SystemClock.uptimeMillis()
+        while (drift.floatValue < 1f) {
+            delay(66)
+            val t = ((android.os.SystemClock.uptimeMillis() - start).toFloat() / durationMs).coerceIn(0f, 1f)
+            drift.floatValue = FastOutSlowInEasing.transform(t)
+        }
+    }
+    return drift
 }

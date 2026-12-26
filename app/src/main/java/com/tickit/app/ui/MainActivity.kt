@@ -44,17 +44,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val firstStart = savedInstanceState == null
         enableEdgeToEdge()
-        openTaskId.value = intent?.getStringExtra(EXTRA_TASK_ID)
+        if (firstStart) openTaskId.value = intent?.getStringExtra(EXTRA_TASK_ID)
         setContent {
             val theme by com.tickit.app.ui.theme.ThemeStore.theme.collectAsStateWithLifecycle()
             val darkStyle by com.tickit.app.ui.theme.ThemeStore.darkStyle.collectAsStateWithLifecycle()
             TickitTheme(theme, darkStyle) {
-                val askNotifications = rememberLauncherForActivityResult(
-                    ActivityResultContracts.RequestPermission()
-                ) { }
-                LaunchedEffect(Unit) {
-                    if (Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
                 val data by vm.repo.data.collectAsStateWithLifecycle()
 
                 // Which page is showing: "home", "list", "sync" or "edit".
@@ -68,7 +62,12 @@ class MainActivity : ComponentActivity() {
 
                 // Tapping a notification opens that task.
                 val pending = openTaskId.value
-                LaunchedEffect(pending) {
+                // If something is being edited, that page is asked to close first (see leaveNow below).
+                LaunchedEffect(pending, screen) {
+                    if (pending != null && screen == "edit") {
+                        if (editId == pending) openTaskId.value = null
+                        return@LaunchedEffect
+                    }
                     if (pending != null && vm.repo.task(pending) != null) {
                         vm.repo.markChecked(pending)
                         editId = pending; editFrom = screen.takeIf { it == "list" } ?: "home"; screen = "edit"
@@ -76,12 +75,15 @@ class MainActivity : ComponentActivity() {
                     openTaskId.value = null
                 }
 
-                BackHandler(enabled = screen == "sync" || screen == "list") { screen = "home" }
+                BackHandler(enabled = screen == "settings" || screen == "list") { screen = "home" }
+                BackHandler(enabled = screen == "sync") { screen = "settings" }
+                val settings by com.tickit.app.data.AppSettings.state.collectAsStateWithLifecycle()
+                var setupAgain by rememberSaveable { mutableStateOf(false) }
                 // The welcome animation plays once on a fresh start, never with animations turned off.
                 val reduceMotion = com.tickit.app.ui.theme.LocalReduceMotion.current
                 var showIntro by rememberSaveable { mutableStateOf(firstStart && !reduceMotion) }
                 Box(Modifier.fillMaxSize()) {
-                AnimatedContent(
+                if (!settings.setupDone || setupAgain) SetupScreen(vm, onDone = { setupAgain = false }) else AnimatedContent(
                     targetState = screen,
                     transitionSpec = {
                         val origin = vm.openOrigin.value
@@ -103,7 +105,11 @@ class MainActivity : ComponentActivity() {
                     label = "screen",
                 ) { s ->
                     when (s) {
-                        "sync" -> SyncScreen(vm, onBack = { screen = "home" })
+                        "sync" -> SyncScreen(vm, onBack = { screen = "settings" })
+                        "settings" -> SettingsScreen(
+                            vm, onBack = { screen = "home" }, onOpenSync = { screen = "sync" },
+                            onRunSetup = { screen = "home"; setupAgain = true },
+                        )
                         "edit" -> {
                             val existing = editId?.let { id -> data.tasks.firstOrNull { it.id == id } }
                             TaskEditorScreen(
@@ -116,6 +122,9 @@ class MainActivity : ComponentActivity() {
                                 onClose = { screen = editFrom },
                                 onSave = { vm.repo.upsertTask(it); screen = editFrom },
                                 onDelete = { vm.repo.deleteTask(it.id); screen = editFrom },
+                                calendar = vm.calendar,
+                                leaveNow = pending != null && pending != editId,
+                                onStay = { openTaskId.value = null },
                             )
                         }
                         "list" -> ListScreen(
@@ -133,7 +142,7 @@ class MainActivity : ComponentActivity() {
                             onNew = { title, listId, repeat ->
                                 editId = null; newTitle = title; newListId = listId; newRepeat = repeat; editFrom = "home"; screen = "edit"
                             },
-                            onOpenSync = { screen = "sync" },
+                            onOpenSettings = { screen = "settings" },
                         )
                     }
                 }
@@ -146,12 +155,21 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         // Syncing only runs while Tickit is on screen; it all switches off in onStop.
-        (application as com.tickit.app.TodoApp).autoSync.setForeground(true)
+        val app = application as com.tickit.app.TodoApp
+        app.autoSync.setForeground(true)
+        // Pick up anything moved in the calendar, and set alarms again if permission changed.
+        app.calendar.refresh()
+        app.reschedule()
     }
 
     override fun onStop() {
         (application as com.tickit.app.TodoApp).autoSync.setForeground(false)
         super.onStop()
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        enableEdgeToEdge() // light or dark status bar icons after switching dark mode
     }
 
     override fun onNewIntent(intent: Intent) {

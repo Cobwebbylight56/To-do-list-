@@ -244,4 +244,142 @@ class LogicTest {
         assertEquals("Shared (new)", phoneA.task("s")!!.title)
         assertEquals(3, phoneA.data.value.tasks.size)
     }
+
+    // ---- Nagging (2.2) ----
+
+    private val loud = com.tickit.app.data.Settings(quietOn = false)
+    private fun nag(level: com.tickit.app.data.Pushy, lastNag: Long, at: Long, vararg t: Task, s: com.tickit.app.data.Settings = loud) =
+        com.tickit.app.logic.Nag.next(t.toList(), s.copy(pushy = level), lastNag, at)
+
+    @Test fun gentleNeverNags() = assertNull(nag(com.tickit.app.data.Pushy.GENTLE, 0, now, task("a", -hour)))
+
+    @Test fun firmNagsHourlyThenEveryThreeHours() {
+        val t = task("a", 0)
+        assertEquals(now + hour, nag(com.tickit.app.data.Pushy.FIRM, 0, now + 1, t))
+        assertEquals(now + 2 * hour, nag(com.tickit.app.data.Pushy.FIRM, now + hour, now + hour, t))
+        assertEquals(now + 6 * hour, nag(com.tickit.app.data.Pushy.FIRM, now + 3 * hour, now + 3 * hour, t))
+    }
+
+    @Test fun relentlessNagsEveryTenMinutesThenHalfHourly() {
+        val t = task("a", 0)
+        var last = 0L; var at = now + 1
+        val gaps = (1..8).map { val n = nag(com.tickit.app.data.Pushy.RELENTLESS, last, at, t)!!; val gap = (n - maxOf(last, now)) / min; last = n; at = n; gap }
+        assertEquals(listOf(10L, 10L, 10L, 10L, 10L, 10L, 30L, 30L), gaps)
+    }
+
+    @Test fun nothingNagsOnceDoneSnoozedOrWithoutReminder() {
+        val firm = com.tickit.app.data.Pushy.FIRM
+        assertNull(nag(firm, 0, now, task("a", -hour).copy(done = true)))
+        assertNull(nag(firm, 0, now, task("a", -hour, remind = null)))
+        assertNull(nag(firm, 0, now, task("a", null, p = Priority.CAN_WAIT, checkedAgo = 30 * day)))
+        // Snoozed: its own reminder at the end of the snooze, then nags again an hour later.
+        assertEquals(now + 2 * hour, nag(firm, now - min, now, task("a", -hour).copy(snoozedUntil = now + hour)))
+    }
+
+    @Test fun ignoredDoNowTasksNagEvenWithoutADate() {
+        val t = task("a", null, p = Priority.URGENT)
+        assertEquals(now + day, nag(com.tickit.app.data.Pushy.FIRM, 0, now, t))
+        assertEquals(now + 4 * hour, nag(com.tickit.app.data.Pushy.RELENTLESS, 0, now, t))
+    }
+
+    @Test fun manyLateTasksShareOneNag() {
+        val firm = com.tickit.app.data.Pushy.FIRM
+        val many = (0 until 10).map { task("t$it", -it * 5 * min) }.toTypedArray()
+        var last = now; var count = 0
+        while (last < now + 6 * hour) { last = nag(firm, last, last, *many)!!; count++ }
+        assertTrue("$count nags in 6 hours", count <= 6)
+        assertEquals(10, com.tickit.app.logic.Nag.lateTasks(many.toList(), firm, now).size)
+    }
+
+    @Test fun quietHoursWaitUntilMorning() {
+        val utc = java.time.ZoneId.of("UTC")
+        val s = com.tickit.app.data.Settings()
+        fun at(d: Int, h: Int, m: Int = 0) = java.time.LocalDateTime.of(2027, 3, d, h, m).atZone(utc).toInstant().toEpochMilli()
+        fun shifted(t: Long) = com.tickit.app.logic.Nag.afterQuiet(t, s, utc)
+        assertEquals(at(2, 7), shifted(at(1, 23)))
+        assertEquals(at(2, 7), shifted(at(2, 3)))
+        assertEquals(at(2, 7), shifted(at(2, 7)))
+        assertEquals(at(2, 21, 59), shifted(at(2, 21, 59)))
+    }
+
+    // ---- Calendar (2.2) ----
+
+    @Test fun calendarFollowsTheTask() {
+        val rules = com.tickit.app.calendar.CalendarRules
+        val t = task("a", hour)
+        fun link(x: Task, id: Long = 5) = com.tickit.app.calendar.EventLink(id, x.dueAt!!, x.durationMinutes, rules.stamp(x))
+        val write = com.tickit.app.calendar.CalendarRules.Step.WRITE
+        val nothing = com.tickit.app.calendar.CalendarRules.Step.NOTHING
+        val remove = com.tickit.app.calendar.CalendarRules.Step.REMOVE
+        assertEquals(write, rules.decide(t, null))
+        assertEquals(nothing, rules.decide(t, link(t)))
+        assertEquals(nothing, rules.decide(t.copy(lastCheckedAt = 1, snoozedUntil = 2, updatedAt = 3), link(t)))
+        assertEquals(write, rules.decide(t.copy(done = true), link(t)))
+        assertEquals(remove, rules.decide(t.copy(deleted = true), link(t)))
+        assertEquals(remove, rules.decide(t.copy(dueAt = null), link(t)))
+        assertEquals(nothing, rules.decide(t.copy(done = true), null))
+        // Deleted in the calendar: stays away until the task gets a new time.
+        assertEquals(nothing, rules.decide(t.copy(title = "x"), link(t, -1)))
+        assertEquals(write, rules.decide(t.copy(dueAt = now + 2 * hour), link(t, -1)))
+    }
+
+    @Test fun movingTheEventMovesTheTask() {
+        val rules = com.tickit.app.calendar.CalendarRules
+        val t = task("a", hour)
+        val link = com.tickit.app.calendar.EventLink(5, now + hour, 30, rules.stamp(t))
+        assertNull(rules.moved(t, link, now + hour, now + hour + 30 * min))
+        val m = rules.moved(t, link, now + 3 * hour, now + 4 * hour)!!
+        assertEquals(now + 3 * hour, m.dueAt); assertEquals(60, m.durationMinutes)
+        // Moved in both places: Tickit's own change wins.
+        assertNull(rules.moved(t.copy(dueAt = now + 9 * hour), link, now + 3 * hour, now + 4 * hour))
+    }
+
+    // ---- Fixes (2.2) ----
+
+    private fun tempFile() = java.io.File.createTempFile("tickit", ".json").apply { delete(); deleteOnExit() }
+
+    @Test fun snoozingLeavesTheDueTimeAlone() {
+        val repo = TodoRepository(tempFile())
+        repo.upsertTask(task("a", 5 * day))
+        repo.snooze(listOf("a"), 60)
+        assertEquals(now + 5 * day, repo.task("a")!!.dueAt)
+        val until = repo.task("a")!!.snoozedUntil
+        assertTrue(until != null)
+        repo.markChecked("a") // opening it doesn't cancel the snooze
+        assertEquals(until, repo.task("a")!!.snoozedUntil)
+    }
+
+    @Test fun aDamagedFileFallsBackToTheLastGoodCopy() {
+        val f = tempFile()
+        TodoRepository(f).upsertTask(task("a", null))
+        TodoRepository(f) // opening the app keeps a good copy
+        f.writeText("{ half a fi")
+        assertEquals(listOf("a"), TodoRepository(f).data.value.tasks.map { it.id })
+    }
+
+    @Test fun savingNothingNewDoesNothing() {
+        val repo = TodoRepository(tempFile())
+        repo.upsertTask(task("a", null))
+        var saves = 0
+        repo.onChanged = { saves++ }
+        repo.mergeIn(repo.data.value)
+        repo.markChecked("missing")
+        assertEquals(0, saves)
+    }
+
+    @Test fun quickChangesInTheBackgroundAreAllKept() {
+        val f = tempFile()
+        val io = java.util.concurrent.Executors.newSingleThreadExecutor()
+        val repo = TodoRepository(f, io)
+        val threads = (0 until 4).map { n -> Thread { repeat(25) { repo.upsertTask(task("$n-$it", null)) } }.apply { start() } }
+        threads.forEach { it.join() }
+        io.shutdown(); io.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS)
+        assertEquals(100, TodoRepository(f).data.value.tasks.size)
+    }
+
+    @Test fun saturdayDoesNotSayTheWeekStartsTomorrow() {
+        val sat = Calendar.getInstance().apply { clear(); set(2027, Calendar.MARCH, 6, 5, 0) }.timeInMillis
+        assertEquals("Starts again Monday", Repeats.resetLabel(Repeat.WEEKLY, sat))
+        assertEquals("Starts again tomorrow", Repeats.resetLabel(Repeat.WEEKLY, sat + day))
+    }
 }

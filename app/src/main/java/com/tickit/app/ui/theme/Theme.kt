@@ -183,6 +183,12 @@ val ListColors = listOf(
     Color(0xFF475569), // Slate
 )
 
+/** Read out by TalkBack, in the same order as [ListColors]. */
+val ListColorNames = listOf(
+    "Cobalt", "Teal", "Raspberry", "Amber", "Forest", "Grape", "Coral", "Sky",
+    "Cherry", "Rose", "Mustard", "Olive", "Lagoon", "Plum", "Cocoa", "Slate",
+)
+
 /** The colour a list shows in: its colour-wheel pick, or one of [ListColors]. */
 fun listColor(l: com.tickit.app.data.TaskList): Color =
     l.customColor?.let { Color(it.toInt()) } ?: ListColors[l.colorIndex % ListColors.size]

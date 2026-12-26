@@ -80,7 +80,6 @@ class AutoSync(context: Context, private val repo: TodoRepository) {
     private var discovering = false
     private var dialing: String? = null
     private var connectedId: String? = null
-    private var foundPartnerAt = 0L
     private var failures = 0
 
     // Per-connection handshake.
@@ -222,7 +221,6 @@ class AutoSync(context: Context, private val repo: TodoRepository) {
             if (PairStore.myId < partner.id) dial(endpointId)
             else {
                 // The other phone should dial; if it hasn't within 6 s (it may have stopped searching), dial ourselves.
-                foundPartnerAt = System.currentTimeMillis()
                 main.postDelayed({ if (connectedId == null && dialing == null && running) dial(endpointId) }, 6_000L)
             }
         }
@@ -260,6 +258,8 @@ class AutoSync(context: Context, private val repo: TodoRepository) {
                 failures = 0
                 client.stopAdvertising(); client.stopDiscovery()
                 advertising = false; discovering = false
+                main.removeCallbacks(handshakeLate)
+                main.postDelayed(handshakeLate, 15_000L)
                 sendControl(endpointId, Control("hello", PairStore.myId, nonce = nonceForThisConnection()))
             } else {
                 retryLater()
@@ -281,6 +281,9 @@ class AutoSync(context: Context, private val repo: TodoRepository) {
         main.removeCallbacks(heartbeat)
         if (running) { _state.value = AutoState.Looking; main.postDelayed({ look() }, 1_000L) }
     }
+
+    /** Connected, but the other phone never finished proving who it is: start again rather than wait for ever. */
+    private val handshakeLate = Runnable { if (!peerVerified) connectedId?.let { dropped(it) } }
 
     /** Every 20 s while connected, a tiny "still there?" message; if it can't be sent, the link is dead. */
     private val heartbeat = object : Runnable {

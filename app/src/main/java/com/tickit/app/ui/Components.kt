@@ -76,7 +76,7 @@ import com.tickit.app.ui.theme.SectionLabel
 import com.tickit.app.ui.theme.color
 
 @Composable
-fun CheckCircle(checked: Boolean, color: Color, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+fun CheckCircle(checked: Boolean, color: Color, name: String, onToggle: () -> Unit, modifier: Modifier = Modifier) {
     val fill by animateColorAsState(if (checked) color else Color.Transparent, label = "fill")
     // Little "pop" when ticked.
     val pop = remember { Animatable(1f) }
@@ -93,7 +93,7 @@ fun CheckCircle(checked: Boolean, color: Color, onToggle: () -> Unit, modifier: 
             .size(48.dp) // big touch target
             .clip(CircleShape)
             .clickable(role = Role.Checkbox, onClick = onToggle)
-            .semantics { contentDescription = if (checked) "Ticked, tap to untick" else "Tick off" },
+            .semantics { contentDescription = if (checked) "$name, ticked. Tap to untick" else "Tick off $name" },
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -129,15 +129,19 @@ fun DueChip(task: Task, now: Long) {
         else -> Format.whenLabel(due, now)
     }
     // Gentle pulse on overdue / due-soon chips (colour only, so nothing jiggles).
-    val pulse = if ((overdue || soon) && !LocalReduceMotion.current) {
-        rememberInfiniteTransition(label = "due").animateFloat(
-            0f, 1f, infiniteRepeatable(tween(if (overdue) 1100 else 1700, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "p",
-        )
-    } else null
+    // Three times when it appears, then it rests.
+    val pulse = remember { Animatable(0.5f) }
+    val reduce = LocalReduceMotion.current
+    LaunchedEffect(overdue, soon) {
+        if ((overdue || soon) && !reduce) repeat(3) {
+            pulse.animateTo(1f, tween(900, easing = FastOutSlowInEasing))
+            pulse.animateTo(0.5f, tween(900, easing = FastOutSlowInEasing))
+        }
+    }
     Row(
         Modifier.clip(RoundedCornerShape(8.dp))
             .drawBehind {
-                val p = pulse?.value ?: 0.5f
+                val p = pulse.value
                 drawRect(bg.copy(alpha = (bg.alpha * (0.6f + 0.8f * p)).coerceAtMost(1f)))
             }
             .padding(horizontal = 8.dp, vertical = 3.dp),
@@ -187,7 +191,7 @@ fun TaskCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.width(5.dp).fillMaxHeight().background(pColor.copy(alpha = alpha)))
-                CheckCircle(task.done, pColor, onToggle, Modifier.padding(start = 2.dp))
+                CheckCircle(task.done, pColor, task.title, onToggle, Modifier.padding(start = 2.dp))
                 SymbolBubble(IconGuess.iconFor(task), faded = task.done)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
@@ -253,6 +257,8 @@ class TaskMenuActions(
     val addToCalendar: (Task) -> Unit,
     val delete: (Task) -> Unit,
     val jobs: JobUi? = null,
+    /** Dated tasks go into the calendar by themselves, so there's nothing to save by hand. */
+    val calendarConnected: Boolean = false,
 )
 
 @Composable
@@ -292,7 +298,7 @@ private fun TaskMenu(task: Task, open: Boolean, onDismiss: () -> Unit, actions: 
         if (!task.done) {
             DropdownMenuItem(text = { Text("Remind me in 1 hour") }, leadingIcon = { Icon(Icons.Rounded.Snooze, null) }, onClick = { onDismiss(); actions.snooze(task) })
         }
-        DropdownMenuItem(text = { Text("Save to calendar") }, leadingIcon = { Icon(Icons.Rounded.Event, null) }, onClick = { onDismiss(); actions.addToCalendar(task) })
+        if (!actions.calendarConnected) DropdownMenuItem(text = { Text("Save to calendar") }, leadingIcon = { Icon(Icons.Rounded.Event, null) }, onClick = { onDismiss(); actions.addToCalendar(task) })
         DropdownMenuItem(
             text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
             leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.error) },
@@ -326,20 +332,20 @@ fun SectionHeader(priority: Priority, done: Int, total: Int, modifier: Modifier 
 
 /** The colourful card at the top: greeting and progress. The gradient drifts very slowly. */
 @Composable
-fun HeroCard(title: String, left: Int, doneToday: Int, now: Long, colors: List<Color>? = null) {
+fun HeroCard(
+    title: String, left: Int, doneToday: Int, now: Long, colors: List<Color>? = null,
+    leftWord: String = "to do", nothing: String = "Nothing here yet - add something below",
+) {
     val total = left + doneToday
     val progress by animateFloatAsState(if (total == 0) 0f else doneToday.toFloat() / total, tween(700), label = "progress")
     val gradient = colors ?: LocalHeroColors.current
-    val reduce = LocalReduceMotion.current
-    val drift = if (reduce) null else rememberInfiniteTransition(label = "hero").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(10_000, easing = LinearEasing), RepeatMode.Reverse), label = "drift",
-    )
+    val drift = rememberSlowDrift(10_000)
     Box(
         Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.large)
             .drawBehind {
-                val s = drift?.value ?: 0f
+                val s = drift.value
                 val w = size.width
                 drawRect(
                     Brush.linearGradient(
@@ -359,10 +365,10 @@ fun HeroCard(title: String, left: Int, doneToday: Int, now: Long, colors: List<C
                 Spacer(Modifier.height(4.dp))
                 val line = MaterialTheme.typography.bodyMedium
                 when {
-                    total == 0 -> Text("Nothing here yet - add something below", color = Color.White.copy(alpha = 0.92f), style = line)
+                    total == 0 -> Text(nothing, color = Color.White.copy(alpha = 0.92f), style = line)
                     left == 0 -> Text("All done. Nice work! 🎉", color = Color.White.copy(alpha = 0.92f), style = line)
                     else -> Row {
-                        CountingText(left, line, Color.White.copy(alpha = 0.92f), suffix = " to do · ")
+                        CountingText(left, line, Color.White.copy(alpha = 0.92f), suffix = " $leftWord · ")
                         CountingText(doneToday, line, Color.White.copy(alpha = 0.92f), suffix = " ticked off")
                     }
                 }
@@ -473,7 +479,7 @@ fun AttentionCard(
                             TextButton(onClick = { onStillOnIt(item.task) }) { Text("Still on it") }
                         }
                         TextButton(onClick = { onSnooze(item.task) }) {
-                            Icon(Icons.Rounded.Snooze, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Later")
+                            Icon(Icons.Rounded.Snooze, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Later (3 h)")
                         }
                     }
                 }

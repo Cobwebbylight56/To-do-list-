@@ -6,10 +6,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.util.concurrent.Executor
 
 /** Stores everything as one small JSON file on the phone. Works fully offline. */
-class TodoRepository(private val file: File) {
-    constructor(context: Context) : this(File(context.filesDir, "tickit.json"))
+class TodoRepository(private val file: File, private val io: Executor = Executor { it.run() }) {
+    /** On the phone, saving happens on a background thread so ticking never waits for the disk. */
+    constructor(context: Context, io: Executor) : this(File(context.filesDir, "tickit.json"), io)
+
+    private val backup = File(file.parentFile, file.name + ".bak")
 
     private val _data = MutableStateFlow(load())
     val data: StateFlow<TodoData> = _data.asStateFlow()
@@ -17,36 +21,62 @@ class TodoRepository(private val file: File) {
     /** Called after every change, e.g. to reschedule reminders. */
     var onChanged: ((TodoData) -> Unit)? = null
 
-    private fun load(): TodoData = try {
-        if (file.exists()) json.decodeFromString(TodoData.serializer(), file.readText()) else TodoData()
-    } catch (e: Exception) {
-        TodoData()
+    private fun load(): TodoData {
+        read(file)?.let { runCatching { file.copyTo(backup, overwrite = true) }; return tidy(it) }
+        // The file is damaged: put it aside rather than overwriting it, and use the last good copy.
+        if (file.exists()) runCatching { file.copyTo(File(file.parentFile, file.name + ".damaged"), overwrite = true) }
+        return read(backup)?.let(::tidy) ?: TodoData()
+    }
+
+    private fun read(f: File): TodoData? =
+        if (!f.exists()) null else runCatching { json.decodeFromString(TodoData.serializer(), f.readText()) }.getOrNull()
+
+    /** Deleted things are only kept so the other phone hears about it; after 90 days they can go. */
+    private fun tidy(d: TodoData): TodoData {
+        val old = now() - 90L * 24 * 3_600_000L
+        return d.copy(
+            tasks = d.tasks.filterNot { it.deleted && it.updatedAt < old },
+            lists = d.lists.filterNot { it.deleted && it.updatedAt < old },
+        )
     }
 
     @Synchronized
     fun update(transform: (TodoData) -> TodoData) {
         val next = transform(_data.value)
+        if (next == _data.value) return
         _data.value = next
+        io.execute {
+            // Several quick changes only need saving once, with the newest list.
+            if (_data.value === next) {
+                save(next)
+                onChanged?.invoke(next)
+            }
+        }
+    }
+
+    private fun save(d: TodoData) {
         val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeText(json.encodeToString(TodoData.serializer(), next))
-        tmp.renameTo(file)
-        onChanged?.invoke(next)
+        tmp.outputStream().use {
+            it.write(json.encodeToString(TodoData.serializer(), d).toByteArray())
+            it.fd.sync()
+        }
+        if (!tmp.renameTo(file)) tmp.copyTo(file, overwrite = true)
     }
 
     fun task(id: String): Task? = _data.value.tasks.firstOrNull { it.id == id }
 
     fun upsertTask(task: Task) = update { d ->
         val stamped = task.copy(updatedAt = now())
-        d.copy(tasks = d.tasks.filterNot { it.id == task.id } + stamped)
+        d.copy(tasks = if (d.tasks.any { it.id == task.id }) d.tasks.map { if (it.id == task.id) stamped else it } else d.tasks + stamped)
     }
 
     fun editTask(id: String, change: (Task) -> Task) {
-        val t = task(id) ?: return
-        upsertTask(change(t))
+        // Read and changed in one go: the calendar and the other phone can edit at the same time.
+        update { d -> d.copy(tasks = d.tasks.map { if (it.id == id) change(it).copy(updatedAt = now()) else it }) }
     }
 
     fun setDone(id: String, done: Boolean) = editTask(id) {
-        it.copy(done = done, doneAt = if (done) now() else null, lastCheckedAt = now(), archived = if (done) it.archived else false)
+        it.copy(done = done, doneAt = if (done) now() else null, lastCheckedAt = now(), snoozedUntil = null, archived = if (done) it.archived else false)
     }
 
     /** "Found more to do": adds steps and re-opens the job. */
@@ -77,16 +107,18 @@ class TodoRepository(private val file: File) {
         t.copy(steps = t.steps.map { it.copy(done = true) }, done = true, doneAt = now(), lastCheckedAt = now())
     }
 
-    fun markChecked(id: String) = editTask(id) { it.copy(lastCheckedAt = now(), snoozedUntil = null) }
+    /** Opening a task counts as checking on it. At most once an hour, so just looking doesn't cause a save and a sync. */
+    fun markChecked(id: String) {
+        val t = task(id) ?: return
+        if (now() - t.lastCheckedAt > 3_600_000L) editTask(id) { it.copy(lastCheckedAt = now()) }
+    }
 
-    fun snooze(id: String, minutes: Int) = editTask(id) {
-        val until = now() + minutes * 60_000L
-        // Push the due time on as well, so the reminder fires again later.
-        it.copy(
-            snoozedUntil = until,
-            lastCheckedAt = now(),
-            dueAt = it.dueAt?.let { d -> maxOf(d, until + (it.remindBeforeMinutes ?: 0) * 60_000L) },
-        )
+    /** Remind again later. The due time itself is left alone. */
+    fun snooze(ids: Collection<String>, minutes: Int) = update { d ->
+        val t = now()
+        d.copy(tasks = d.tasks.map {
+            if (it.id in ids && it.isActive) it.copy(snoozedUntil = t + minutes * 60_000L, lastCheckedAt = t, updatedAt = t) else it
+        })
     }
 
     fun deleteTask(id: String) = editTask(id) { it.copy(deleted = true) }
@@ -137,12 +169,9 @@ class TodoRepository(private val file: File) {
         val before = _data.value
         update { Merge.merge(it, other) }
         val after = _data.value
-        val beforeIds = before.liveTasks.map { it.id }.toSet()
-        val added = after.liveTasks.count { it.id !in beforeIds }
-        val changed = after.tasks.count { t ->
-            val old = before.tasks.firstOrNull { it.id == t.id }
-            old != null && old != t
-        }
+        val old = before.tasks.associateBy { it.id }
+        val added = after.liveTasks.count { old[it.id]?.deleted != false }
+        val changed = after.tasks.count { t -> old[t.id].let { it != null && !it.deleted && it != t } }
         return MergeSummary(added, changed)
     }
 

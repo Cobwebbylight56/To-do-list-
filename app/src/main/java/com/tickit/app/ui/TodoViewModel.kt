@@ -23,6 +23,8 @@ class TodoViewModel(app: Application, val repo: TodoRepository) : AndroidViewMod
 
     /** Automatic syncing with the paired phone (not available in previews). */
     val autoSync: com.tickit.app.sync.AutoSync? by lazy { (app as? TodoApp)?.autoSync }
+    /** The phone's calendar (not available in previews). */
+    val calendar: com.tickit.app.calendar.CalendarSync? by lazy { (app as? TodoApp)?.calendar }
     private var syncStarted = false
     val sync by lazy { syncStarted = true; NearbySync(app, repo, (app as? com.tickit.app.TodoApp)?.autoSync) }
 

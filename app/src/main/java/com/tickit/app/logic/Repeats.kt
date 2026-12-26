@@ -39,9 +39,12 @@ object Repeats {
 
     /** "Resets Monday", "Resets tomorrow", "Resets on the 1st"... */
     fun resetLabel(repeat: Repeat, now: Long): String {
-        val days = ((nextReset(repeat, now) - now + 3_600_000L * 2) / 86_400_000L).toInt()
+        if (repeat == Repeat.NONE) return ""
+        // Count calendar days, not 24-hour blocks: Saturday to Monday is two days, whatever the time.
+        val zone = java.time.ZoneId.systemDefault()
+        fun day(t: Long) = java.time.Instant.ofEpochMilli(t).atZone(zone).toLocalDate()
+        val days = java.time.temporal.ChronoUnit.DAYS.between(day(now), day(nextReset(repeat, now)))
         return when {
-            repeat == Repeat.NONE -> ""
             days <= 1 -> "Starts again tomorrow"
             repeat == Repeat.WEEKLY -> "Starts again Monday"
             else -> "Starts again on the 1st"
@@ -61,7 +64,7 @@ object Repeats {
         var t = task
         if (t.done && (t.doneAt ?: 0L) < start) {
             t = t.copy(
-                done = false, doneAt = null, archived = false, lastCheckedAt = now, started = false,
+                done = false, doneAt = null, archived = false, lastCheckedAt = now, started = false, snoozedUntil = null,
                 // Last week's surprises go; the usual steps are unticked.
                 steps = t.steps.filterNot { it.addedLater }.map { it.copy(done = false) },
             )

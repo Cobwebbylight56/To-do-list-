@@ -45,6 +45,10 @@ import com.tickit.app.ui.theme.listColor
 import com.tickit.app.ui.theme.SectionLabel
 import com.tickit.app.ui.theme.color
 import java.util.Calendar
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.TimeZone
 
 private val reminderOptions = listOf<Int?>(null, 0, 15, 60, 1440)
@@ -62,20 +66,26 @@ fun TaskEditorScreen(
     onClose: () -> Unit,
     onSave: (Task) -> Unit,
     onDelete: (Task) -> Unit,
+    calendar: com.tickit.app.calendar.CalendarSync? = null,
+    /** Something else wants to open: leave, asking about unsaved changes first. */
+    leaveNow: Boolean = false,
+    onStay: () -> Unit = {},
+    previewEvents: List<com.tickit.app.calendar.CalEvent> = emptyList(),
 ) {
     val context = LocalContext.current
     val dark = isSystemInDarkTheme()
 
-    var title by remember { mutableStateOf(existing?.title ?: initialTitle) }
-    var notes by remember { mutableStateOf(existing?.notes ?: "") }
-    var priority by remember { mutableStateOf(existing?.priority ?: Priority.SOON) }
-    var dueAt by remember { mutableStateOf(existing?.dueAt) }
-    var remindBefore by remember { mutableStateOf<Int?>(if (existing != null) existing.remindBeforeMinutes else 0) }
-    var duration by remember { mutableIntStateOf(existing?.durationMinutes ?: 30) }
-    var listId by remember { mutableStateOf(existing?.listId ?: defaultListId) }
-    var repeat by remember { mutableStateOf(existing?.repeat ?: initialRepeat) }
-    var icon by remember { mutableStateOf(existing?.icon) } // null = pick from the title
+    var title by rememberSaveable { mutableStateOf(existing?.title ?: initialTitle) }
+    var notes by rememberSaveable { mutableStateOf(existing?.notes ?: "") }
+    var priority by rememberSaveable { mutableStateOf(existing?.priority ?: Priority.SOON) }
+    var dueAt by rememberSaveable { mutableStateOf(existing?.dueAt) }
+    var remindBefore by rememberSaveable { mutableStateOf<Int?>(if (existing != null) existing.remindBeforeMinutes else 0) }
+    var duration by rememberSaveable { mutableIntStateOf(existing?.durationMinutes ?: 30) }
+    var listId by rememberSaveable { mutableStateOf(existing?.listId ?: defaultListId) }
+    var repeat by rememberSaveable { mutableStateOf(existing?.repeat ?: initialRepeat) }
+    var icon by rememberSaveable { mutableStateOf(existing?.icon) } // null = pick from the title
     val steps = remember { mutableStateListOf<com.tickit.app.data.Step>().apply { addAll(existing?.steps ?: emptyList()) } }
+    var newStep by rememberSaveable { mutableStateOf("") } // typed but not added yet
     var addToCalendar by remember { mutableStateOf(false) }
     var pickDate by remember { mutableStateOf(false) }
     var pickTime by remember { mutableStateOf(false) }
@@ -87,30 +97,48 @@ fun TaskEditorScreen(
         title = title.trim(), notes = notes.trim(), priority = priority, dueAt = dueAt,
         remindBeforeMinutes = remindBefore, durationMinutes = duration, listId = listId, icon = icon, repeat = repeat,
         steps = steps.map { it.copy(text = it.text.trim()) }.filter { it.text.isNotEmpty() },
+        // A snooze belongs to the old time; keep it only if the time hasn't changed.
+        snoozedUntil = if (dueAt == base.dueAt && remindBefore == base.remindBeforeMinutes) base.snoozedUntil else null,
     ).let { d ->
         // Ticking every step doesn't tick the job, but a new open step re-opens a finished one.
         if (d.done && d.steps.any { !it.done } && d.steps != (existing?.steps ?: emptyList<com.tickit.app.data.Step>())) d.copy(done = false, doneAt = null, archived = false) else d
     }
     val clashes = remember(dueAt, duration, remindBefore, allTasks) { Clashes.clashesWith(draft, allTasks) }
-    val changed = if (existing == null) title.isNotBlank() else
+    val changed = if (existing == null) title.isNotBlank() || notes.isNotBlank() || newStep.isNotBlank() || steps.isNotEmpty() else
         title.trim() != existing.title.trim() || notes.trim() != existing.notes.trim() || priority != existing.priority ||
             dueAt != existing.dueAt || remindBefore != existing.remindBeforeMinutes || duration != existing.durationMinutes ||
-            listId != existing.listId || icon != existing.icon || repeat != existing.repeat || draft.steps != existing.steps
+            listId != existing.listId || newStep.isNotBlank() || icon != existing.icon || repeat != existing.repeat || draft.steps != existing.steps
 
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (existing == null && initialTitle.isBlank()) runCatching { focus.requestFocus() } }
 
+    val settings by com.tickit.app.data.AppSettings.state.collectAsStateWithLifecycle()
+    val connected = settings.calendarId != null
+    // What's already in the phone's calendar at that time.
+    val events by produceState(previewEvents, dueAt, duration, connected) {
+        val at = dueAt
+        if (calendar != null) value = if (at == null || !connected) emptyList() else withContext(Dispatchers.IO) { calendar.clashes(at, duration) }
+    }
+
     fun save() {
         if (title.isBlank()) return
-        val saved = draft.copy(lastCheckedAt = System.currentTimeMillis(), snoozedUntil = null)
+        val typed = newStep.trim()
+        val saved = draft.copy(lastCheckedAt = System.currentTimeMillis()).let {
+            // A step still sitting in the box counts too, and re-opens a finished job like any new step.
+            if (typed.isEmpty()) it else it.copy(
+                steps = it.steps + com.tickit.app.data.Step(text = typed, addedLater = existing != null),
+                done = false, doneAt = null, archived = false,
+            )
+        }
         onSave(saved)
-        if (addToCalendar && saved.dueAt != null) CalendarHelper.addToCalendar(context, saved)
+        if (addToCalendar && !connected && saved.dueAt != null) CalendarHelper.addToCalendar(context, saved)
     }
 
     fun back() {
         if (changed) askDiscard = true else onClose()
     }
     BackHandler { back() }
+    LaunchedEffect(leaveNow) { if (leaveNow) back() }
 
     Backdrop {
     Scaffold(
@@ -124,7 +152,7 @@ fun TaskEditorScreen(
                         IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Rounded.Delete, "Delete", tint = MaterialTheme.colorScheme.error) }
                     }
                     TextButton(onClick = ::save, enabled = title.isNotBlank()) {
-                        Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Done")
+                        Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Save")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
@@ -163,7 +191,7 @@ fun TaskEditorScreen(
             // Steps: for jobs that turn out bigger than they looked.
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Label(if (steps.isEmpty()) "STEPS" else "STEPS · ${steps.count { it.done }}/${steps.size} DONE")
-                EditorSteps(steps, priority.color(dark), editing = existing != null)
+                EditorSteps(steps, priority.color(dark), editing = existing != null, newStep = newStep, onNewStep = { newStep = it })
             }
 
             // Symbol picker
@@ -227,7 +255,7 @@ fun TaskEditorScreen(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Label("WHEN?")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    quickTimes().forEach { (label, t) ->
+                    remember { quickTimes() }.forEach { (label, t) ->
                         FilterChip(selected = dueAt == t, onClick = { dueAt = t }, label = { Text(label) })
                     }
                 }
@@ -236,7 +264,7 @@ fun TaskEditorScreen(
                         Icon(Icons.Rounded.CalendarMonth, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
                         Text(dueAt?.let { Format.date(it).substringBeforeLast(' ') } ?: "Pick date")
                     }
-                    OutlinedButton(onClick = { if (dueAt == null) dueAt = defaultTime(); pickTime = true }, modifier = Modifier.weight(1f)) {
+                    OutlinedButton(onClick = { pickTime = true }, modifier = Modifier.weight(1f)) {
                         Icon(Icons.Rounded.Schedule, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
                         Text(dueAt?.let { Format.time(it) } ?: "Pick time")
                     }
@@ -244,6 +272,10 @@ fun TaskEditorScreen(
                         IconButton(onClick = { dueAt = null }) { Icon(Icons.Rounded.Close, "Clear date") }
                     }
                 }
+            }
+
+            if (dueAt != null && dueAt != existing?.dueAt && dueAt!! < System.currentTimeMillis()) {
+                Text("That time has already passed, so it will show as overdue.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
             }
 
             AnimatedVisibility(dueAt != null) {
@@ -269,7 +301,7 @@ fun TaskEditorScreen(
                         }
                     }
 
-                    if (clashes.isNotEmpty()) {
+                    if (clashes.isNotEmpty() || events.isNotEmpty()) {
                         Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.errorContainer) {
                             Row(Modifier.fillMaxWidth().padding(12.dp)) {
                                 Icon(Icons.Rounded.Warning, null, tint = MaterialTheme.colorScheme.error)
@@ -279,13 +311,20 @@ fun TaskEditorScreen(
                                     clashes.take(3).forEach {
                                         Text("• ${it.title} (${Format.whenLabel(it.dueAt!!)})", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
                                     }
+                                    events.take(3).forEach {
+                                        Text("• ${it.title} (in your calendar, ${Format.time(it.begin)})", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                                    }
                                     Text("You can still save it, or pick another time.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
                                 }
                             }
                         }
                     }
 
-                    Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceContainer, onClick = { addToCalendar = !addToCalendar }) {
+                    if (connected) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.EventAvailable, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Goes into your calendar (${settings.calendarName}) when you save", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceContainer, onClick = { addToCalendar = !addToCalendar }) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.Event, null, tint = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.width(12.dp))
@@ -328,7 +367,7 @@ fun TaskEditorScreen(
 
     if (askDiscard) {
         AlertDialog(
-            onDismissRequest = { askDiscard = false },
+            onDismissRequest = { askDiscard = false; onStay() },
             title = { Text("Save your changes?") },
             confirmButton = { Button(onClick = { askDiscard = false; save() }, enabled = title.isNotBlank()) { Text("Save") } },
             dismissButton = { TextButton(onClick = { askDiscard = false; onClose() }) { Text("Don't save") } },
@@ -369,7 +408,7 @@ fun TaskEditorScreen(
             confirmButton = {
                 TextButton(onClick = {
                     dueAt = Calendar.getInstance().apply {
-                        timeInMillis = dueAt ?: System.currentTimeMillis()
+                        timeInMillis = dueAt ?: defaultTime()
                         set(Calendar.HOUR_OF_DAY, state.hour); set(Calendar.MINUTE, state.minute)
                         set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
                     }.timeInMillis
@@ -415,7 +454,7 @@ private fun defaultTime(): Long {
 
 private fun quickTimes(): List<Pair<String, Long>> {
     val now = System.currentTimeMillis()
-    val out = mutableListOf("In 1 hour" to defaultTime())
+    val out = mutableListOf("In 1 hour" to (now / 60_000L + 60) * 60_000L)
     val tonight = at(0, 19)
     if (tonight > now + 30 * 60_000L) out += "Tonight" to tonight
     out += "Tomorrow 9am" to at(1, 9)

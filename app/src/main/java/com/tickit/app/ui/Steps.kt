@@ -247,13 +247,12 @@ fun SmallTick(checked: Boolean, color: Color, size: Dp) {
 
 /** Steps section of the full editor. Works on a local copy, saved with the task. */
 @Composable
-fun EditorSteps(steps: MutableList<Step>, color: Color, editing: Boolean) {
-    var newStep by remember { mutableStateOf("") }
+fun EditorSteps(steps: MutableList<Step>, color: Color, editing: Boolean, newStep: String, onNewStep: (String) -> Unit) {
     fun add() {
         val t = newStep.trim()
         if (t.isEmpty()) return
         steps += Step(text = t, addedLater = editing)
-        newStep = ""
+        onNewStep("")
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         steps.toList().forEachIndexed { i, s ->
@@ -282,7 +281,7 @@ fun EditorSteps(steps: MutableList<Step>, color: Color, editing: Boolean) {
             }
         }
         OutlinedTextField(
-            value = newStep, onValueChange = { newStep = it },
+            value = newStep, onValueChange = onNewStep,
             placeholder = { Text(if (steps.isEmpty()) "Add a step (optional)" else "Add a step") },
             leadingIcon = { Icon(Icons.Rounded.Add, null) },
             trailingIcon = { if (newStep.isNotBlank()) IconButton(onClick = ::add) { Icon(Icons.Rounded.Check, "Add step") } },

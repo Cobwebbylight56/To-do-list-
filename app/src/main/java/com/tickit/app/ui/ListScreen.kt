@@ -23,6 +23,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,7 +102,7 @@ fun ListScreen(
     val info = viewInfo(viewKey, data)
     val showingAll = info.key == TodoViewModel.ALL || info.list == null
     val listNames = remember(data) { data.visibleLists.filter { it.id != TodoData.MAIN_LIST_ID }.associate { it.id to it.name } }
-    val current = data.currentTasks
+    val current = remember(data) { data.currentTasks }
     val shown = remember(current, info.key) { tasksFor(info.key, current) }
     val clashes = remember(current, now) { Clashes.findAll(current, now) }
     val clashingIds = remember(clashes) { clashes.flatMap { listOf(it.first.id, it.second.id) }.toSet() }
@@ -116,6 +119,11 @@ fun ListScreen(
             .sortedWith(compareBy<Task>({ it.done }, { it.dueAt }))
     }
     val comingUpIds = remember(comingUp) { comingUp.map { it.id }.toSet() }
+    val groups = remember(shown, comingUpIds) {
+        shown.filter { it.id !in comingUpIds }
+            .sortedWith(compareBy<Task>({ it.done }, { it.dueAt ?: Long.MAX_VALUE }, { it.createdAt }))
+            .groupBy { it.priority }
+    }
     var editList by remember { mutableStateOf(false) }
     var celebrating by remember { mutableStateOf(false) }
 
@@ -269,8 +277,7 @@ fun ListScreen(
                 }
 
                 Priority.entries.forEach { p ->
-                    val group = shown.filter { it.priority == p && it.id !in comingUpIds }
-                        .sortedWith(compareBy<Task>({ it.done }, { it.dueAt ?: Long.MAX_VALUE }, { it.createdAt }))
+                    val group = groups[p].orEmpty()
                     if (group.isNotEmpty()) {
                         item(key = "h-$p") { SectionHeader(p, group.count { it.done }, group.size, Modifier.animateItem()) }
                         items(group, key = { it.id }) { t ->
@@ -323,6 +330,7 @@ fun ListScreen(
             onDismiss = { editList = false },
             onSave = { name, color, icon, custom -> vm.repo.upsertList(l.copy(name = name, colorIndex = color, icon = icon, customColor = custom)); editList = false },
             onDelete = { vm.repo.deleteList(l.id); editList = false; onBack() },
+            taskCount = data.currentTasks.count { it.listId == l.id },
         )
     }
 }
@@ -354,13 +362,19 @@ private fun ComingUpHeader(overdue: Int, left: Int, modifier: Modifier = Modifie
 fun rememberTaskMenu(vm: TodoViewModel, delete: (Task) -> Unit, jobs: JobUi? = null): TaskMenuActions {
     val context = LocalContext.current
     val latestDelete by rememberUpdatedState(delete)
-    return remember(vm, jobs) {
+    val settings by com.tickit.app.data.AppSettings.state.collectAsStateWithLifecycle()
+    val calendarConnected = settings.calendarId != null
+    return remember(vm, jobs, calendarConnected) {
         TaskMenuActions(
             setPriority = { t, p -> vm.repo.editTask(t.id) { it.copy(priority = p) } },
-            snooze = { t -> vm.repo.editTask(t.id) { it.copy(dueAt = System.currentTimeMillis() + 3_600_000L, remindBeforeMinutes = 0) } },
+            snooze = { t ->
+                vm.repo.snooze(listOf(t.id), 60)
+                android.widget.Toast.makeText(context, "I'll remind you at ${Format.time(System.currentTimeMillis() + 3_600_000L)}", android.widget.Toast.LENGTH_SHORT).show()
+            },
             addToCalendar = { t -> CalendarHelper.addToCalendar(context, t) },
             delete = { t -> latestDelete(t) },
             jobs = jobs,
+            calendarConnected = calendarConnected,
         )
     }
 }
@@ -430,6 +444,7 @@ fun ListDialog(
     onSave: (String, Int, String?, Long?) -> Unit,
     onDelete: (() -> Unit)? = null,
     startWithWheel: Boolean = false,
+    taskCount: Int = 0,
 ) {
     var custom by remember { mutableStateOf(existing?.customColor) }
     var wheelOpen by remember { mutableStateOf(startWithWheel || existing?.customColor != null) }
@@ -459,7 +474,7 @@ fun ListDialog(
                     Symbols.all.forEach { s ->
                         val sel = s.key == icon
                         Box(
-                            Modifier.size(38.dp).clip(CircleShape)
+                            Modifier.size(44.dp).clip(CircleShape)
                                 .background(if (sel) s.color else s.color.copy(alpha = 0.12f))
                                 .clickable {
                                     icon = s.key
@@ -470,12 +485,19 @@ fun ListDialog(
                     }
                 }
                 Text("Colour", style = SectionLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow {
                     ListColors.forEachIndexed { i, c ->
                         Box(
-                            Modifier.size(32.dp).clip(CircleShape).background(c).clickable { color = i; custom = null },
+                            // The dot is small, the part you can tap is finger-sized.
+                            Modifier.size(48.dp).clip(CircleShape)
+                                .selectable(i == color && custom == null, role = androidx.compose.ui.semantics.Role.RadioButton) { color = i; custom = null }
+                                .semantics { contentDescription = com.tickit.app.ui.theme.ListColorNames[i] },
                             contentAlignment = Alignment.Center,
-                        ) { if (i == color && custom == null) Icon(Icons.Rounded.Check, "Selected", tint = Color.White, modifier = Modifier.size(18.dp)) }
+                        ) {
+                            Box(Modifier.size(34.dp).clip(CircleShape).background(c), contentAlignment = Alignment.Center) {
+                                if (i == color && custom == null) Icon(Icons.Rounded.Check, null, tint = com.tickit.app.ui.theme.contentOn(c), modifier = Modifier.size(20.dp))
+                            }
+                        }
                     }
                 }
                 // Any colour at all: the colour wheel, with saved favourites underneath.
@@ -495,9 +517,9 @@ fun ListDialog(
                     }
                 }
                 if (existing != null && onDelete != null) {
-                    TextButton(onClick = { if (confirmDelete) onDelete() else confirmDelete = true }, modifier = Modifier.fillMaxWidth(),
+                    TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-                        Text(if (confirmDelete) "Tap again to delete list and its tasks" else "Delete list")
+                        Text("Delete list")
                     }
                 }
             }
@@ -505,4 +527,15 @@ fun ListDialog(
         confirmButton = { TextButton(onClick = { onSave(name.trim(), color, icon, custom) }, enabled = name.isNotBlank()) { Text("Done") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+    if (confirmDelete && existing != null && onDelete != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete ${existing.name}?") },
+            text = { Text(if (taskCount == 0) "The list is empty." else "Its $taskCount task${if (taskCount == 1) "" else "s"} will be deleted too. This can't be undone.") },
+            confirmButton = {
+                TextButton(onClick = { confirmDelete = false; onDelete() }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Keep") } },
+        )
+    }
 }

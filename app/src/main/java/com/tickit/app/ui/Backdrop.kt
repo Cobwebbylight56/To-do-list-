@@ -1,11 +1,5 @@
 package com.tickit.app.ui
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -14,10 +8,6 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -31,7 +21,6 @@ import com.tickit.app.ui.theme.DarkStyle
 import com.tickit.app.ui.theme.LocalAppTheme
 import com.tickit.app.ui.theme.LocalDarkStyle
 import com.tickit.app.ui.theme.LocalHeroColors
-import com.tickit.app.ui.theme.LocalReduceMotion
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -49,11 +38,7 @@ fun Backdrop(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> 
     val second = LocalHeroColors.current.last()
     var alpha = if (dark) 0.11f else 0.085f
     if (dark && style == DarkStyle.BLACK) alpha /= 2f
-    val drift: State<Float> = if (LocalReduceMotion.current) remember { mutableFloatStateOf(0.5f) } else {
-        rememberInfiniteTransition(label = "backdrop").animateFloat(
-            0f, 1f, infiniteRepeatable(tween(21_000, easing = LinearEasing), RepeatMode.Reverse), label = "drift",
-        )
-    }
+    val drift = rememberSlowDrift(21_000)
     Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Canvas(Modifier.fillMaxSize()) {
             val t = drift.value
