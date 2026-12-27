@@ -28,7 +28,7 @@ class TodoViewModel(app: Application, val repo: TodoRepository) : AndroidViewMod
     private var syncStarted = false
     val sync by lazy { syncStarted = true; NearbySync(app, repo, (app as? com.tickit.app.TodoApp)?.autoSync) }
 
-    /** Which box was opened: [ALL], [WEEKLY], [MONTHLY] or a list id. */
+    /** Which box was opened: [ALL], [DAILY], [WEEKLY], [MONTHLY] or a list id. */
     val selectedView = MutableStateFlow(ALL)
 
     /** Ticks every 30 s so "due in 5m" / overdue labels stay fresh. */
@@ -43,6 +43,7 @@ class TodoViewModel(app: Application, val repo: TodoRepository) : AndroidViewMod
 
     companion object {
         const val ALL = "*all*"
+        const val DAILY = "*daily*"
         const val WEEKLY = "*weekly*"
         const val MONTHLY = "*monthly*"
     }

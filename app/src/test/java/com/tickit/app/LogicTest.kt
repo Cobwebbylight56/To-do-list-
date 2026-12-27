@@ -137,8 +137,8 @@ class LogicTest {
         val overdue = Task(id = "o", listId = "main", title = "o", priority = Priority.CAN_WAIT, dueAt = at(2026, 12, 7, 9), createdAt = 0)
         assertTrue(Attention.isComingUp(tomorrowSomeday, n))
         assertFalse(Attention.isComingUp(nextWeekUrgent, n))
-        val order = listOf(undatedUrgent, nextWeekUrgent, tomorrowSomeday, overdue).sortedWith(Attention.topOrder(n)).map { it.id }
-        assertEquals(listOf("o", "t", "w", "u"), order) // same priority: a dated task comes before an undated one
+        val order = listOf(undatedUrgent, nextWeekUrgent, tomorrowSomeday, overdue).let { com.tickit.app.logic.Importance.top(it, n, 5) }.map { it.id }
+        assertEquals(listOf("o", "t", "w", "u"), order) // close dates always come first
     }
 
     private fun repoWith(vararg tasks: Task): TodoRepository {
@@ -381,5 +381,59 @@ class LogicTest {
         val sat = Calendar.getInstance().apply { clear(); set(2027, Calendar.MARCH, 6, 5, 0) }.timeInMillis
         assertEquals("Starts again Monday", Repeats.resetLabel(Repeat.WEEKLY, sat))
         assertEquals("Starts again tomorrow", Repeats.resetLabel(Repeat.WEEKLY, sat + day))
+    }
+
+    // ---- Every day list and importance (2.3) ----
+
+    @Test fun everydayTicksResetAtMidnight() {
+        val t = Task(listId = "main", title = "Wash up", repeat = Repeat.DAILY, done = true, doneAt = at(2026, 12, 7, 23), dueAt = at(2026, 12, 7, 8))
+        assertNull(Repeats.refresh(t, at(2026, 12, 7, 23)))
+        val next = Repeats.refresh(t, at(2026, 12, 10, 1))!! // phone was off for days
+        assertFalse(next.done)
+        assertEquals(at(2026, 12, 10, 8), next.dueAt)
+        assertEquals(listOf(at(2026, 12, 7, 23)), next.pastDone)
+        assertEquals("Starts again tomorrow", Repeats.resetLabel(Repeat.DAILY, at(2026, 12, 7, 9)))
+    }
+
+    @Test fun openingTheOtherPhoneLaterDoesNotUndoThisMorningsTick() {
+        val yesterday = Task(id = "w", listId = "main", title = "Wash up", repeat = Repeat.DAILY, done = true,
+            doneAt = at(2026, 12, 7, 20), updatedAt = at(2026, 12, 7, 20), createdAt = 0, lastCheckedAt = 0)
+        val a = repoWith(yesterday); val b = repoWith(yesterday)
+        a.refreshRepeating(at(2026, 12, 8, 7))
+        a.update { d -> d.copy(tasks = d.tasks.map { it.copy(done = true, doneAt = at(2026, 12, 8, 8), updatedAt = at(2026, 12, 8, 8)) }) }
+        b.refreshRepeating(at(2026, 12, 8, 12)) // first opened at lunchtime
+        assertTrue(Merge.merge(a.data.value, b.data.value).tasks.single().done)
+        // Both resetting on their own gives exactly the same thing, so there's nothing to swap.
+        val c = repoWith(yesterday); c.refreshRepeating(at(2026, 12, 8, 9))
+        assertEquals(b.data.value.tasks, c.data.value.tasks)
+    }
+
+    @Test fun tickitGuessesWhyAJobMatters() {
+        val guess = com.tickit.app.logic.Importance::guess
+        assertEquals(com.tickit.app.data.Impact.SAFETY, guess("Fit CCTV"))
+        assertEquals(com.tickit.app.data.Impact.DAMAGE, guess("Fixing the gutter"))
+        assertEquals(com.tickit.app.data.Impact.MONEY, guess("Pay the gas bill"))
+        assertEquals(com.tickit.app.data.Impact.HEALTH, guess("Call the dentist"))
+        assertEquals(com.tickit.app.data.Impact.NONE, guess("Sort old photos"))
+        assertEquals(com.tickit.app.data.Impact.NONE, com.tickit.app.logic.Importance.of(Task(listId = "main", title = "Fit CCTV", impact = com.tickit.app.data.Impact.NONE)))
+    }
+
+    @Test fun importantJobsComeBeforeTrivialOnesAndRoutinesStayOut() {
+        fun job(id: String, p: Priority = Priority.SOON, due: Long? = null, repeat: Repeat = Repeat.NONE, daysOld: Int = 0) =
+            Task(id = id, listId = "main", title = id, priority = p, dueAt = due, repeat = repeat, createdAt = now - daysOld * day)
+        val tasks = listOf(
+            job("Sort photos"), job("Buy milk", due = now + 6 * hour), job("Fit CCTV", Priority.URGENT), job("Fix the gutter", daysOld = 30),
+            job("Wash up", Priority.URGENT, due = now - hour, repeat = Repeat.DAILY), job("Old idea", Priority.SOMEDAY, daysOld = 900), job("Tidy loft"),
+        )
+        val top = com.tickit.app.logic.Importance.top(tasks, now, 5).map { it.id }
+        assertEquals(5, top.size)
+        assertFalse("Wash up" in top)
+        assertFalse("Old idea" in top)
+        assertEquals(setOf("Fit CCTV", "Fix the gutter", "Buy milk"), top.take(3).toSet())
+        // A ticked one keeps its place, with five still to do around it.
+        val ticked = tasks.map { if (it.id == "Fit CCTV") it.copy(done = true) else it }
+        val after = com.tickit.app.logic.Importance.top(ticked, now, 5, listOf("Fit CCTV"))
+        assertEquals(top.indexOf("Fit CCTV"), after.indexOfFirst { it.id == "Fit CCTV" })
+        assertEquals(5, after.count { !it.done })
     }
 }

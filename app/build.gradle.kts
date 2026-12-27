@@ -14,8 +14,8 @@ android {
         applicationId = "com.tickit.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
-        versionName = "2.2"
+        versionCode = 14
+        versionName = "2.3"
     }
 
     buildTypes {
@@ -65,3 +65,5 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
 }
 
+// The logic tests and the screenshots don't depend on each other, so run them side by side.
+tasks.withType<Test>().configureEach { maxParallelForks = 2 }

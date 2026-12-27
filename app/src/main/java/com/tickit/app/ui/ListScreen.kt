@@ -65,6 +65,7 @@ data class ViewInfo(val key: String, val name: String, val icon: androidx.compos
 
 @Composable
 fun viewInfo(key: String, data: TodoData): ViewInfo = when (key) {
+    TodoViewModel.DAILY -> ViewInfo(key, "Every day", Icons.Rounded.WbSunny, DailyColor, null, Repeat.DAILY)
     TodoViewModel.WEEKLY -> ViewInfo(key, "Weekly", Icons.Rounded.EventRepeat, WeeklyColor, null, Repeat.WEEKLY)
     TodoViewModel.MONTHLY -> ViewInfo(key, "Monthly", Icons.Rounded.CalendarMonth, MonthlyColor, null, Repeat.MONTHLY)
     TodoViewModel.ALL -> ViewInfo(key, "All tasks", Icons.Rounded.Star, MaterialTheme.colorScheme.primary, null, Repeat.NONE)
@@ -78,6 +79,7 @@ fun viewInfo(key: String, data: TodoData): ViewInfo = when (key) {
 /** Which tasks belong in a box. */
 fun tasksFor(key: String, tasks: List<Task>): List<Task> = when (key) {
     TodoViewModel.ALL -> tasks
+    TodoViewModel.DAILY -> tasks.filter { it.repeat == Repeat.DAILY }
     TodoViewModel.WEEKLY -> tasks.filter { it.repeat == Repeat.WEEKLY }
     TodoViewModel.MONTHLY -> tasks.filter { it.repeat == Repeat.MONTHLY }
     else -> tasks.filter { it.listId == key }
@@ -223,7 +225,7 @@ fun ListScreen(
                                 Icon(Icons.Rounded.Autorenew, null, tint = info.color)
                                 Spacer(Modifier.width(10.dp))
                                 Text(
-                                    "${info.repeat.resetsText}. Next reset: ${Format.date(Repeats.nextReset(info.repeat, now)).substringBeforeLast(' ')}",
+                                    if (info.repeat == Repeat.DAILY) "${info.repeat.resetsText}." else "${info.repeat.resetsText}. Next reset: ${Format.date(Repeats.nextReset(info.repeat, now)).substringBeforeLast(' ')}",
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                             }
@@ -246,7 +248,8 @@ fun ListScreen(
                     item(key = "done-period") {
                         Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer) {
                             Text(
-                                "✓ All done for this ${if (info.repeat == Repeat.WEEKLY) "week" else "month"}! The ticks clear on ${Format.date(Repeats.nextReset(info.repeat, now)).substringBeforeLast(' ')}.",
+                                if (info.repeat == Repeat.DAILY) "✓ All done for today! The ticks clear at midnight."
+                                else "✓ All done for this ${if (info.repeat == Repeat.WEEKLY) "week" else "month"}! The ticks clear on ${Format.date(Repeats.nextReset(info.repeat, now)).substringBeforeLast(' ')}.",
                                 style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(14.dp),
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                             )
@@ -374,6 +377,7 @@ fun rememberTaskMenu(vm: TodoViewModel, delete: (Task) -> Unit, jobs: JobUi? = n
             addToCalendar = { t -> CalendarHelper.addToCalendar(context, t) },
             delete = { t -> latestDelete(t) },
             jobs = jobs,
+            explain = { t -> android.widget.Toast.makeText(context, com.tickit.app.logic.Importance.explain(t, System.currentTimeMillis()), android.widget.Toast.LENGTH_LONG).show() },
             calendarConnected = calendarConnected,
         )
     }
@@ -421,6 +425,7 @@ private fun EmptyState(hadTasks: Boolean, repeat: Repeat) {
         Text(
             when {
                 hadTasks -> "All clear!"
+                repeat == Repeat.DAILY -> "No everyday tasks yet"
                 repeat == Repeat.WEEKLY -> "No weekly tasks yet"
                 repeat == Repeat.MONTHLY -> "No monthly tasks yet"
                 else -> "Nothing to do yet"
@@ -428,7 +433,7 @@ private fun EmptyState(hadTasks: Boolean, repeat: Repeat) {
             style = MaterialTheme.typography.titleLarge,
         )
         Text(
-            (if (repeat != Repeat.NONE) "Add things you do every ${if (repeat == Repeat.WEEKLY) "week" else "month"}, like bins or bills.\n" else "") +
+            (if (repeat != Repeat.NONE) "Add things you do ${repeat.label.lowercase()}, like ${when (repeat) { Repeat.DAILY -> "dishes or feeding the cat"; Repeat.WEEKLY -> "bins or hoovering"; else -> "bills" }}.\n" else "") +
                 "Type in the box above or tap New task.\nTap the circle to tick off · Hold a task for more options",
             style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp),

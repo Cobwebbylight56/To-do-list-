@@ -50,7 +50,7 @@ import com.tickit.app.data.TaskList
 import com.tickit.app.data.TodoData
 import com.tickit.app.logic.Attention
 import com.tickit.app.logic.Clashes
-import com.tickit.app.logic.Repeats
+import com.tickit.app.logic.Importance
 import com.tickit.app.ui.theme.ListColors
 import com.tickit.app.ui.theme.listColor
 import androidx.compose.ui.graphics.Brush
@@ -111,19 +111,14 @@ fun HomeScreen(
     val current = remember(data) { data.currentTasks }
     val lists = remember(data) { data.visibleLists.filter { it.id != TodoData.MAIN_LIST_ID } }
     val listNames = remember(lists) { lists.associate { it.id to it.name } }
-    val attention = remember(current, now) { Attention.items(current, now) }
-    val clashes = remember(current, now) { Clashes.findAll(current, now) }
+        val clashes = remember(current, now) { Clashes.findAll(current, now) }
     val clashingIds = remember(clashes) { clashes.flatMap { listOf(it.first.id, it.second.id) }.toSet() }
 
     // Things ticked while on this page stay in the top 5 (with a tick) until you leave it.
     val justTicked = remember { mutableStateListOf<String>() }
     val top5 = remember(current, now, justTicked.toList()) {
-        // Overdue first, then anything due today or tomorrow (soonest first), then by priority.
-        // Just-ticked ones keep their place, on top of the five still to do.
-        var open = 0
-        current.filter { !it.done || it.id in justTicked }
-            .sortedWith(compareBy(Attention.topOrder(now)) { it.copy(done = false) })
-            .takeWhile { t -> open < 5 && true.also { if (!t.done) open++ } }
+        // One-off jobs only, by how much they matter. Just-ticked ones keep their place.
+        Importance.top(current, now, 5, justTicked)
     }
 
     // "Your day" is about today: late or due today, and what's been ticked since midnight.
@@ -133,6 +128,12 @@ fun HomeScreen(
     }
     val dueToday = remember(current, today) { current.count { !it.done && it.dueAt != null && it.dueAt < today.second } }
     val tickedToday = remember(data, today) { data.liveTasks.count { it.done && (it.doneAt ?: 0L) >= today.first } }
+
+    // Anything already in the top 5 isn't repeated under "Needs your attention".
+    val attention = remember(current, now, top5) {
+        val shown = top5.map { it.id }.toSet()
+        Attention.items(current, now).filter { it.task.id !in shown }
+    }
 
     var newListDialog by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
@@ -294,31 +295,24 @@ fun HomeScreen(
             if (eventsLeft.isNotEmpty()) {
                 item(key = "calendar") { TodayCalendarCard(eventsLeft) { com.tickit.app.logic.CalendarHelper.openEvent(context, it) } }
             }
-            // Weekly and monthly sit at the top, side by side.
-            item(key = "periods") {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.staggerIn(1, playIntro)) {
-                    PeriodCard(
-                        "This week", Icons.Rounded.EventRepeat, WeeklyColor, tasksFor(TodoViewModel.WEEKLY, current),
-                        Repeats.resetLabel(Repeat.WEEKLY, now), Modifier.weight(1f),
-                    ) { origin -> vm.openOrigin.value = origin; onOpenView(TodoViewModel.WEEKLY) }
-                    PeriodCard(
-                        "This month", Icons.Rounded.CalendarMonth, MonthlyColor, tasksFor(TodoViewModel.MONTHLY, current),
-                        Repeats.resetLabel(Repeat.MONTHLY, now), Modifier.weight(1f),
-                    ) { origin -> vm.openOrigin.value = origin; onOpenView(TodoViewModel.MONTHLY) }
+            item(key = "routines") {
+                Box(Modifier.staggerIn(1, playIntro)) {
+                    RoutinesCard(
+                        current, now, onToggle = ::toggle, onEdit = { vm.repo.markChecked(it.id); onEdit(it) },
+                        onOpen = { vm.openOrigin.value = TransformOrigin.Center; onOpenView(it) },
+                        onAdd = { onNew("", TodoData.MAIN_LIST_ID, it) },
+                    )
                 }
-            }
-            item(key = "quick") {
-                QuickAddBar(
-                    onAdd = { vm.repo.upsertTask(Task(listId = TodoData.MAIN_LIST_ID, title = it)); buzz() },
-                    onMore = { onNew(it, TodoData.MAIN_LIST_ID, Repeat.NONE) },
-                )
             }
             // --- Top 5 ---
             item(key = "top-h") {
                 Row(Modifier.fillMaxWidth().padding(top = 14.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.LocalFireDepartment, null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("TOP 5 TO DO", style = SectionLabel, color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.weight(1f))
+                    Column(Modifier.weight(1f)) {
+                        Text("TOP 5 THAT NEED SEEING TO", style = SectionLabel, color = MaterialTheme.colorScheme.tertiary)
+                        Text("One-off jobs: close dates, then what matters most", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     TextButton(onClick = { onOpenView(TodoViewModel.ALL) }) { Text("See all") }
                 }
             }
@@ -328,8 +322,8 @@ fun HomeScreen(
                         Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(com.tickit.app.ui.theme.LocalAppTheme.current.emoji, style = MaterialTheme.typography.displaySmall)
                             Spacer(Modifier.height(6.dp))
-                            Text("All clear! Enjoy your day.", style = MaterialTheme.typography.titleMedium)
-                            Text("Add something above when it comes up.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("No one-off jobs waiting.", style = MaterialTheme.typography.titleMedium)
+                            Text("Add something below when it comes up.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -350,6 +344,12 @@ fun HomeScreen(
                 }
             }
 
+            item(key = "quick") {
+                QuickAddBar(
+                    onAdd = { vm.repo.upsertTask(Task(listId = TodoData.MAIN_LIST_ID, title = it)); buzz() },
+                    onMore = { onNew(it, TodoData.MAIN_LIST_ID, Repeat.NONE) },
+                )
+            }
             if (attention.isNotEmpty()) {
                 item(key = "attention") {
                     Box(Modifier.padding(top = 10.dp)) {
@@ -475,73 +475,6 @@ fun boxPaint(c: Color): BoxPaint {
         if (needsEdge) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f) else null,
         if (dark) 0.dp else 2.dp,
     )
-}
-
-val WeeklyColor = Color(0xFF0C7F7E)
-val MonthlyColor = Color(0xFFBE185D)
-
-/** Weekly / Monthly card at the top of the home page. */
-@Composable
-fun PeriodCard(
-    title: String, icon: ImageVector, color: Color, tasks: List<Task>, resetText: String,
-    modifier: Modifier = Modifier, onClick: (TransformOrigin) -> Unit,
-) {
-    var origin by remember { mutableStateOf(TransformOrigin.Center) }
-    val done = tasks.count { it.done }
-    val total = tasks.size
-    val progress by animateFloatAsState(if (total == 0) 0f else done.toFloat() / total, spring(stiffness = Spring.StiffnessLow), label = "period")
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.96f else 1f, spring(Spring.DampingRatioMediumBouncy), label = "press")
-    val paint = boxPaint(color)
-    val on = paint.on
-    Surface(
-        onClick = { onClick(origin) },
-        interactionSource = interaction,
-        shape = MaterialTheme.shapes.large,
-        color = paint.base, contentColor = on, shadowElevation = paint.elevation,
-        border = paint.border?.let { androidx.compose.foundation.BorderStroke(1.dp, it) },
-        modifier = modifier.scale(scale).onGloballyPositioned { c ->
-            val root = c.findRootCoordinates().size
-            val centre = c.boundsInRoot().center
-            if (root.width > 0 && root.height > 0) origin = TransformOrigin(centre.x / root.width, centre.y / root.height)
-        },
-    ) {
-        Column(Modifier.background(paint.brush).padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(30.dp).clip(CircleShape).background(on.copy(alpha = 0.2f)), contentAlignment = Alignment.Center) {
-                    Icon(icon, null, tint = on, modifier = Modifier.size(18.dp))
-                }
-                Spacer(Modifier.width(8.dp))
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, modifier = Modifier.weight(1f))
-                androidx.compose.animation.AnimatedVisibility(
-                    total > 0 && done == total,
-                    enter = androidx.compose.animation.scaleIn(spring(Spring.DampingRatioMediumBouncy)) + androidx.compose.animation.fadeIn(),
-                    exit = androidx.compose.animation.fadeOut(),
-                ) { Icon(Icons.Rounded.CheckCircle, "All done", tint = on, modifier = Modifier.size(20.dp)) }
-            }
-            Spacer(Modifier.height(8.dp))
-            val allDone = total > 0 && done == total
-            Text(
-                when {
-                    total == 0 -> "Tap to add"
-                    allDone -> if (title == "This week") "All done this week" else "All done this month"
-                    else -> "$done of $total ticked"
-                },
-                style = MaterialTheme.typography.bodyMedium, maxLines = 1,
-                color = if (allDone) on else on.copy(alpha = 0.85f),
-                fontWeight = if (allDone) androidx.compose.ui.text.font.FontWeight.Bold else null,
-            )
-            Spacer(Modifier.height(6.dp))
-            LinearProgressIndicator(
-                progress = { progress }, color = on, trackColor = on.copy(alpha = 0.25f),
-                strokeCap = StrokeCap.Round, drawStopIndicator = {},
-                modifier = Modifier.fillMaxWidth().height(6.dp),
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(resetText, style = MaterialTheme.typography.labelSmall, color = on, maxLines = 1)
-        }
-    }
 }
 
 internal class BoxData(

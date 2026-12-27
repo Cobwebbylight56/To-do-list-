@@ -47,12 +47,13 @@ data class ProgressStats(
     companion object {
         fun of(data: TodoData, now: Long): ProgressStats {
             val start = Repeats.periodStart(Repeat.WEEKLY, now)
-            val ticked = data.liveTasks.filter { it.done && (it.doneAt ?: 0L) >= start }
+            // Includes earlier ticks of repeating jobs, so yesterday's everyday jobs still count.
+            val ticked = data.liveTasks.flatMap { t -> (t.pastDone + listOfNotNull(t.doneAt.takeIf { t.done })).filter { it >= start } }
             // Days from Monday, done by calendar so clock changes don't shift a bar.
             val cal = java.util.Calendar.getInstance()
             fun dayIndex(t: Long): Int { cal.timeInMillis = t; return (cal.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7 }
             val perDay = MutableList(7) { 0 }
-            ticked.forEach { perDay[dayIndex(it.doneAt!!)]++ }
+            ticked.forEach { perDay[dayIndex(it)]++ }
             val open = data.currentTasks.count { !it.done }
             return ProgressStats(ticked.size, open, perDay, dayIndex(now))
         }
@@ -69,6 +70,7 @@ fun ProgressPage(
 ) {
     val stats = remember(data, now) { ProgressStats.of(data, now) }
     val current = data.currentTasks
+    val daily = remember(current) { tasksFor(TodoViewModel.DAILY, current) }
     val weekly = remember(current) { tasksFor(TodoViewModel.WEEKLY, current) }
     val monthly = remember(current) { tasksFor(TodoViewModel.MONTHLY, current) }
     val lists = remember(data) { data.visibleLists.filter { it.id != TodoData.MAIN_LIST_ID } }
@@ -91,7 +93,10 @@ fun ProgressPage(
             }
         }
         item(key = "days") { DaysCard(stats) }
-        item(key = "periods-h") { Heading("WEEKLY AND MONTHLY") }
+        item(key = "periods-h") { Heading("REGULAR JOBS") }
+        item(key = "daily") {
+            BarRow("Every day jobs", DailyColor, daily.count { it.done }, daily.size, "ticked", onClick = { onOpenView(TodoViewModel.DAILY) })
+        }
         item(key = "weekly") {
             BarRow("Weekly jobs", WeeklyColor, weekly.count { it.done }, weekly.size, "ticked", onClick = { onOpenView(TodoViewModel.WEEKLY) })
         }

@@ -16,8 +16,19 @@ enum class Priority(val label: String, val blurb: String) {
 @Serializable
 enum class Repeat(val label: String, val resetsText: String) {
     NONE("Never", ""),
+    DAILY("Every day", "Ticks reset every night at midnight"),
     WEEKLY("Every week", "Ticks reset every Monday"),
     MONTHLY("Every month", "Ticks reset on the 1st of each month"),
+}
+
+/** What happens if it isn't done. Helps put jobs in order, and tells the other person why. */
+@Serializable
+enum class Impact(val label: String) {
+    SAFETY("Keeps us safe"),
+    DAMAGE("Gets worse if left"),
+    HEALTH("Good for our health"),
+    MONEY("Costs money if late"),
+    NONE("Nothing special"),
 }
 
 @Serializable
@@ -70,6 +81,12 @@ data class Task(
     /** Ticked tasks are cleared away (archived) once everything in the list is ticked. */
     val archived: Boolean = false,
     val repeat: Repeat = Repeat.NONE,
+    /** Why it matters. null = work it out from the title, see [com.tickit.app.logic.Importance]. */
+    val impact: Impact? = null,
+    /** The reason in someone's own words, shown to the other person too. */
+    val why: String = "",
+    /** When a repeating task was ticked in earlier days/weeks (last 31), for the Progress page. */
+    val pastDone: List<Long> = emptyList(),
     /** Steps of a bigger job, e.g. "Buy a new pipe", "Call a plumber". */
     val steps: List<Step> = emptyList(),
     /** "I've started this" - begun looking at it. */

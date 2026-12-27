@@ -85,6 +85,8 @@ fun TaskEditorScreen(
     var repeat by rememberSaveable { mutableStateOf(existing?.repeat ?: initialRepeat) }
     var icon by rememberSaveable { mutableStateOf(existing?.icon) } // null = pick from the title
     val steps = remember { mutableStateListOf<com.tickit.app.data.Step>().apply { addAll(existing?.steps ?: emptyList()) } }
+    var impact by rememberSaveable { mutableStateOf(existing?.impact) } // null = worked out from the title
+    var why by rememberSaveable { mutableStateOf(existing?.why ?: "") }
     var newStep by rememberSaveable { mutableStateOf("") } // typed but not added yet
     var addToCalendar by remember { mutableStateOf(false) }
     var pickDate by remember { mutableStateOf(false) }
@@ -95,7 +97,7 @@ fun TaskEditorScreen(
     val base = remember { existing ?: Task(listId = defaultListId, title = "") }
     val draft = base.copy(
         title = title.trim(), notes = notes.trim(), priority = priority, dueAt = dueAt,
-        remindBeforeMinutes = remindBefore, durationMinutes = duration, listId = listId, icon = icon, repeat = repeat,
+        remindBeforeMinutes = remindBefore, durationMinutes = duration, listId = listId, icon = icon, repeat = repeat, impact = impact, why = why.trim(),
         steps = steps.map { it.copy(text = it.text.trim()) }.filter { it.text.isNotEmpty() },
         // A snooze belongs to the old time; keep it only if the time hasn't changed.
         snoozedUntil = if (dueAt == base.dueAt && remindBefore == base.remindBeforeMinutes) base.snoozedUntil else null,
@@ -107,7 +109,7 @@ fun TaskEditorScreen(
     val changed = if (existing == null) title.isNotBlank() || notes.isNotBlank() || newStep.isNotBlank() || steps.isNotEmpty() else
         title.trim() != existing.title.trim() || notes.trim() != existing.notes.trim() || priority != existing.priority ||
             dueAt != existing.dueAt || remindBefore != existing.remindBeforeMinutes || duration != existing.durationMinutes ||
-            listId != existing.listId || newStep.isNotBlank() || icon != existing.icon || repeat != existing.repeat || draft.steps != existing.steps
+            listId != existing.listId || newStep.isNotBlank() || impact != existing.impact || why.trim() != existing.why || icon != existing.icon || repeat != existing.repeat || draft.steps != existing.steps
 
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (existing == null && initialTitle.isBlank()) runCatching { focus.requestFocus() } }
@@ -235,10 +237,18 @@ fun TaskEditorScreen(
                 }
             }
 
+            // Routine jobs have their own place, so only one-off jobs are weighed up against each other.
+            AnimatedVisibility(repeat == Repeat.NONE) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Label("WHY IT MATTERS")
+                    WhyPicker(title, impact, { impact = it }, why, { why = it })
+                }
+            }
+
             // Repeat
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Label("REPEAT")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Repeat.entries.forEach { r ->
                         FilterChip(
                             selected = repeat == r, onClick = { repeat = r }, label = { Text(r.label) },

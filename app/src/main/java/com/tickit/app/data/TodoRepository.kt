@@ -130,7 +130,10 @@ class TodoRepository(private val file: File, private val io: Executor = Executor
         if (_data.value.tasks.none { com.tickit.app.logic.Repeats.refresh(it, at) != null }) return
         update { d ->
             d.copy(tasks = d.tasks.map { t ->
-                com.tickit.app.logic.Repeats.refresh(t, at)?.copy(updatedAt = at) ?: t
+                // Stamped with the start of the day/week, not the time now. Otherwise a phone opened at
+                // lunchtime would undo what the other person has already ticked this morning.
+                com.tickit.app.logic.Repeats.refresh(t, at)
+                    ?.copy(updatedAt = maxOf(com.tickit.app.logic.Repeats.periodStart(t.repeat, at), t.updatedAt + 1)) ?: t
             })
         }
     }
@@ -182,7 +185,7 @@ class TodoRepository(private val file: File, private val io: Executor = Executor
     private fun now() = System.currentTimeMillis()
 
     companion object {
-        val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+        val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; coerceInputValues = true }
     }
 }
 

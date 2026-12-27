@@ -88,6 +88,11 @@ class Screenshots {
                     t("Mow the lawn", Priority.CAN_WAIT, null, list = "garden").copy(started = true),
                     t("Buy milk and bread", Priority.URGENT, null, list = "shop"),
                     t("Birthday present for Sam", Priority.SOON, now + 9 * 24 * h, checked = now - 5 * 24 * h),
+                    t("Wash up", Priority.SOON, null, repeat = Repeat.DAILY, done = true),
+                    t("Feed the dog", Priority.SOON, now - h / 2, repeat = Repeat.DAILY),
+                    t("Wipe down the kitchen", Priority.SOON, null, repeat = Repeat.DAILY),
+                    t("Fit the CCTV cameras", Priority.URGENT, null, list = "house").copy(createdAt = now - 20 * 24 * h),
+                    t("Fix the gutter", Priority.SOON, null, list = "house").copy(why = "Water is getting into the wall", createdAt = now - 30 * 24 * h),
                     t("Put the bins out", Priority.SOON, null, repeat = Repeat.WEEKLY, done = true),
                     t("Water the plants", Priority.CAN_WAIT, null, repeat = Repeat.WEEKLY),
                     t("Pay the rent", Priority.URGENT, null, repeat = Repeat.MONTHLY),
@@ -243,12 +248,6 @@ class Screenshots {
             TickitTheme(AppTheme.TANGERINE, DarkStyle.CHARCOAL) {
                 Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            com.tickit.app.ui.PeriodCard("This week", androidx.compose.material.icons.Icons.Rounded.EventRepeat, com.tickit.app.ui.WeeklyColor,
-                                com.tickit.app.ui.tasksFor(TodoViewModel.WEEKLY, cur), "Starts again Monday", Modifier.weight(1f)) {}
-                            com.tickit.app.ui.PeriodCard("This month", androidx.compose.material.icons.Icons.Rounded.CalendarMonth, com.tickit.app.ui.MonthlyColor,
-                                com.tickit.app.ui.tasksFor(TodoViewModel.MONTHLY, cur), "Starts again on the 1st", Modifier.weight(1f)) {}
-                        }
                         Text("YOUR LISTS", style = com.tickit.app.ui.theme.SectionLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         (data + listOf(null)).chunked(2).forEach { pair ->
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -344,6 +343,31 @@ class Screenshots {
         val task = data.tasks.first { it.title == "Pick up prescription" }.copy(notes = "")
         page("editor_calendar", settings = connected) {
             TaskEditorScreen(task, "", Repeat.NONE, emptyList(), TodoData.MAIN_LIST_ID, data.currentTasks, {}, {}, {}, previewEvents = events().drop(1))
+        }
+    }
+
+    private fun tall(dark: Boolean = false, width: Int = 1080) = paparazzi.unsafeUpdateConfig(
+        DeviceConfig.PIXEL_6.copy(softButtons = false, screenWidth = width, screenHeight = 3700, nightMode = if (dark) NightMode.NIGHT else NightMode.NOTNIGHT))
+
+    @Test fun frontPage() { tall(); val vm = sampleVm(); shot("front") { HomeScreen(vm, {}, {}, { _, _, _ -> }, {}) } }
+    @Test fun frontPageNarrow() { tall(width = 945); val vm = sampleVm(); shot("front_narrow") { HomeScreen(vm, {}, {}, { _, _, _ -> }, {}) } }
+    @Test fun routinesDark() {
+        paparazzi.unsafeUpdateConfig(DeviceConfig.PIXEL_6.copy(softButtons = false, nightMode = NightMode.NIGHT))
+        val now = System.currentTimeMillis()
+        val tasks = sampleVm().repo.data.value.currentTasks
+        shot("routines") {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                com.tickit.app.ui.RoutinesCard(tasks, now, {}, {}, {}, {}, startWith = Repeat.WEEKLY)
+                com.tickit.app.ui.RoutinesCard(tasks.map { if (it.repeat == Repeat.DAILY) it.copy(done = true) else it }, now, {}, {}, {}, {}, startWith = Repeat.DAILY)
+                com.tickit.app.ui.RoutinesCard(emptyList(), now, {}, {}, {}, {})
+            }
+        }
+    }
+    @Test fun editorWhy() {
+        val data = sampleVm().repo.data.value
+        tall()
+        shot("editor_why") {
+            TaskEditorScreen(data.tasks.first { it.title == "Fix the gutter" }, "", Repeat.NONE, emptyList(), TodoData.MAIN_LIST_ID, data.currentTasks, {}, {}, {})
         }
     }
 }

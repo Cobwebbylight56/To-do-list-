@@ -4,7 +4,7 @@ import com.tickit.app.data.Repeat
 import com.tickit.app.data.Task
 import java.util.Calendar
 
-/** Clears the ticks on weekly tasks every Monday and on monthly tasks on the 1st. */
+/** Clears the ticks on everyday tasks at midnight, on weekly tasks every Monday and on monthly tasks on the 1st. */
 object Repeats {
     private fun cal(t: Long) = Calendar.getInstance().apply {
         firstDayOfWeek = Calendar.MONDAY
@@ -16,6 +16,7 @@ object Repeats {
         val c = cal(now)
         c.set(Calendar.HOUR_OF_DAY, 0); c.set(Calendar.MINUTE, 0); c.set(Calendar.SECOND, 0); c.set(Calendar.MILLISECOND, 0)
         when (repeat) {
+            Repeat.DAILY -> Unit
             Repeat.WEEKLY -> {
                 val back = (c.get(Calendar.DAY_OF_WEEK) - Calendar.MONDAY + 7) % 7
                 c.add(Calendar.DAY_OF_YEAR, -back)
@@ -30,6 +31,7 @@ object Repeats {
     fun nextReset(repeat: Repeat, now: Long): Long {
         val c = cal(periodStart(repeat, now))
         when (repeat) {
+            Repeat.DAILY -> c.add(Calendar.DAY_OF_YEAR, 1)
             Repeat.WEEKLY -> c.add(Calendar.WEEK_OF_YEAR, 1)
             Repeat.MONTHLY -> c.add(Calendar.MONTH, 1)
             Repeat.NONE -> return Long.MAX_VALUE
@@ -53,7 +55,11 @@ object Repeats {
 
     private fun step(repeat: Repeat, t: Long): Long {
         val c = cal(t)
-        if (repeat == Repeat.WEEKLY) c.add(Calendar.WEEK_OF_YEAR, 1) else c.add(Calendar.MONTH, 1)
+        when (repeat) {
+            Repeat.DAILY -> c.add(Calendar.DAY_OF_YEAR, 1)
+            Repeat.WEEKLY -> c.add(Calendar.WEEK_OF_YEAR, 1)
+            else -> c.add(Calendar.MONTH, 1)
+        }
         return c.timeInMillis
     }
 
@@ -64,7 +70,8 @@ object Repeats {
         var t = task
         if (t.done && (t.doneAt ?: 0L) < start) {
             t = t.copy(
-                done = false, doneAt = null, archived = false, lastCheckedAt = now, started = false, snoozedUntil = null,
+                done = false, doneAt = null, archived = false, lastCheckedAt = start,
+                pastDone = (t.pastDone + listOfNotNull(t.doneAt)).takeLast(31), started = false, snoozedUntil = null,
                 // Last week's surprises go; the usual steps are unticked.
                 steps = t.steps.filterNot { it.addedLater }.map { it.copy(done = false) },
             )

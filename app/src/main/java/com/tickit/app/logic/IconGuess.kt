@@ -32,8 +32,14 @@ object IconGuess {
     /** Every key in display order (used for the picker). */
     val allKeys: List<String> = keywords.map { it.first } + "task"
 
+    private val odd = Regex("[^a-z0-9' -]")
+    private val spaces = Regex("\\s+")
+
+    /** Lower case, no punctuation, a space at each end, so whole words can be looked up. */
+    fun normalise(title: String): String = " " + title.lowercase().replace(odd, " ").trim().replace(spaces, " ") + " "
+
     fun guess(title: String): String {
-        val text = " " + title.lowercase().replace(Regex("[^a-z0-9' -]"), " ").replace(Regex("\\s+"), " ") + " "
+        val text = normalise(title)
         for ((key, words) in keywords) {
             if (words.any { text.contains(" $it ") }) return key
         }

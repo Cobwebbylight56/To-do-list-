@@ -226,7 +226,7 @@ fun TaskCard(
                                 ) {
                                     Icon(Icons.Rounded.Autorenew, null, Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
                                     Spacer(Modifier.width(3.dp))
-                                    Text(if (task.repeat == com.tickit.app.data.Repeat.WEEKLY) "Weekly" else "Monthly",
+                                    Text(when (task.repeat) { com.tickit.app.data.Repeat.DAILY -> "Daily"; com.tickit.app.data.Repeat.WEEKLY -> "Weekly"; else -> "Monthly" },
                                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
                                 }
                             }
@@ -240,6 +240,7 @@ fun TaskCard(
                         }
                         CardSteps(task, pColor, menu.jobs)
                     }
+                    if (!task.done) Box(Modifier.padding(top = 6.dp)) { WhyChip(task) }
                 }
                 IconButton(onClick = onClick) {
                     Icon(Icons.Rounded.Edit, "Edit ${task.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), modifier = Modifier.size(20.dp))
@@ -257,6 +258,7 @@ class TaskMenuActions(
     val addToCalendar: (Task) -> Unit,
     val delete: (Task) -> Unit,
     val jobs: JobUi? = null,
+    val explain: ((Task) -> Unit)? = null,
     /** Dated tasks go into the calendar by themselves, so there's nothing to save by hand. */
     val calendarConnected: Boolean = false,
 )
@@ -295,6 +297,9 @@ private fun TaskMenu(task: Task, open: Boolean, onDismiss: () -> Unit, actions: 
             )
         }
         HorizontalDivider()
+        if (actions.explain != null && !task.done && task.repeat == com.tickit.app.data.Repeat.NONE) {
+            DropdownMenuItem(text = { Text("Why is this here?") }, leadingIcon = { Icon(Icons.Rounded.HelpOutline, null) }, onClick = { onDismiss(); actions.explain.invoke(task) })
+        }
         if (!task.done) {
             DropdownMenuItem(text = { Text("Remind me in 1 hour") }, leadingIcon = { Icon(Icons.Rounded.Snooze, null) }, onClick = { onDismiss(); actions.snooze(task) })
         }
@@ -577,6 +582,7 @@ fun CelebrationCard(count: Int, repeat: com.tickit.app.data.Repeat = com.tickit.
             Text("All done!", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
             Text(
                 when (repeat) {
+                    com.tickit.app.data.Repeat.DAILY -> "You ticked off all $count for today."
                     com.tickit.app.data.Repeat.WEEKLY -> "You ticked off all $count for this week."
                     com.tickit.app.data.Repeat.MONTHLY -> "You ticked off all $count for this month."
                     else -> "You ticked off all $count. Clearing them away…"
